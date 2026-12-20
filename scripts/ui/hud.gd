@@ -1,4 +1,5 @@
 extends CanvasLayer
+const Survival = preload("res://scripts/ui/survival_style.gd")
 var ammo:Label
 var hp:Label
 var fps:Label
@@ -36,10 +37,11 @@ func _ready():
     add_to_group("hud");var root=Control.new();root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);root.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(root)
     var ammo_backing := ColorRect.new();ammo_backing.name="AmmoReadabilityBacking";ammo_backing.color=Color(0.025,0.035,0.032,0.76);ammo_backing.mouse_filter=Control.MOUSE_FILTER_IGNORE;ammo_backing.anchor_left=1.0;ammo_backing.anchor_right=1.0;ammo_backing.anchor_top=1.0;ammo_backing.anchor_bottom=1.0;ammo_backing.offset_left=-222;ammo_backing.offset_right=-10;ammo_backing.offset_top=-80;ammo_backing.offset_bottom=-17;root.add_child(ammo_backing)
     ammo=_label(root,"30 / 120",Vector2(-110,-72),Vector2(220,48),Vector2(1,1),28,Color("#f0eee5"));ammo.z_index=2;hp=_label(root,"HEALTH 100",Vector2(24,-72),Vector2(220,40),Vector2(0,1),22,Color("#80d4b3"));fps=_label(root,"FPS 0",Vector2(-110,22),Vector2(100,28),Vector2(1,0),15,Color("#b8c4c2"));count=_label(root,"TARGETS 0",Vector2(24,22),Vector2(180,30),Vector2(0,0),18,Color("#e8c27a"))
-    _build_tdm_hud(root)
+    if NetworkManager.networked and NetworkManager.selected_map!="coop":
+        _build_tdm_hud(root)
     var touch_device := DisplayServer.is_touchscreen_available() or OS.has_feature("web_android") or OS.has_feature("web_ios") or (OS.has_feature("web_macos") and DisplayServer.is_touchscreen_available())
     var instructions := "TOUCH STICK MOVE  •  DRAG TO AIM  •  FIRE / JUMP / RELOAD" if touch_device else "WASD MOVE  •  SHIFT SPRINT  •  SPACE JUMP  •  R RELOAD  •  ESC CURSOR"
-    _label(root,instructions,Vector2(0,-32),Vector2(640,24),Vector2(.5,1),13,Color("#c0c7c2"))
+    var hints = _label(root,instructions,Vector2(0,-32),Vector2(640,24),Vector2(.5,1),13,Color("#c0c7c2"))
     for a in [[Vector2(-1,-12),Vector2(2,7)],[Vector2(-1,5),Vector2(2,7)],[Vector2(-12,-1),Vector2(7,2)],[Vector2(5,-1),Vector2(7,2)]]:
         var r=ColorRect.new();r.position=a[0];r.size=a[1];r.color=Color("#eeeade");r.set_anchors_preset(Control.PRESET_CENTER);root.add_child(r)
     hit_marker=_label(root,"×",Vector2(-18,-22),Vector2(36,36),Vector2(.5,.5),30,Color("#fff8e7"));hit_marker.visible=false
@@ -51,6 +53,11 @@ func _ready():
     await get_tree().process_frame
     var p=get_tree().get_first_node_in_group("player")
     if p:
+        if not p.networked or NetworkManager.selected_map=="coop":
+            hints.hide()
+            count.hide()
+            ammo_backing.hide()
+            _style_survival(root,p)
         p.health_changed.connect(_on_hp)
         var weapon=p.get_node("Head/Camera3D/Rifle")
         weapon.ammo_changed.connect(_on_ammo)
@@ -63,7 +70,7 @@ func _label(parent,t,pos,sz,anchor,fs,col):
 func _process(d):
     fps.text="FPS %d"%Engine.get_frames_per_second();timer=maxf(0,timer-d);if timer==0:msg.text=""
     _update_damage_numbers(d)
-    _update_tdm_hud(d)
+    if is_instance_valid(tdm_score_label): _update_tdm_hud(d)
     if pause_overlay != null and pause_overlay.visible:
         _handle_controller_menu_input()
     hit_marker_timer=maxf(0.0,hit_marker_timer-d)
@@ -308,6 +315,8 @@ func show_server_confirmed_hit(_target_id: int, hit_zone: String) -> void:
     var headshot := hit_zone == "head"
     _show_hit_marker(headshot)
     msg.text = "HEADSHOT" if headshot else "PLAYER HIT" if hit_zone == "body" else "HIT CONFIRMED"
+    if NetworkManager.selected_map=="coop":
+        msg.text = "ZOMBIE DOWN" if _target_id==-2 else ("HEADSHOT" if headshot else "HIT CONFIRMED")
     timer = 0.45
 
 func _show_hit_marker(headshot: bool) -> void:
@@ -603,3 +612,41 @@ func show_death_notice() -> void:
     if is_instance_valid(msg):
         msg.text = "YOU ARE DOWN"
         timer = 9999.0
+
+func _style_survival(root:Control, player:Node) -> void:
+    hp.add_theme_stylebox_override("normal", Survival.panel(Survival.MINT))
+    hp.add_theme_color_override("font_color", Survival.MINT)
+    hp.size = Vector2(188,42)
+    ammo.offset_left = -212
+    ammo.offset_right = -24
+    ammo.offset_top = -92
+    ammo.offset_bottom = -24
+    ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    ammo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    ammo.add_theme_font_size_override("font_size",21)
+    ammo.add_theme_stylebox_override("normal", Survival.panel(Survival.GOLD))
+    var life := ProgressBar.new()
+    root.add_child(life)
+    life.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    life.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+    life.offset_left = 24
+    life.offset_right = 212
+    life.offset_top = -30
+    life.offset_bottom = -24
+    life.show_percentage = false
+    var track := StyleBoxFlat.new()
+    track.bg_color = Survival.INK
+    life.add_theme_stylebox_override("background",track)
+    var fill := StyleBoxFlat.new()
+    life.add_theme_stylebox_override("fill",fill)
+    var refresh := func(value:int):
+        life.value = value
+        fill.bg_color = Color("#ff6860") if value <= 30 else Survival.MINT
+        hp.add_theme_color_override("font_color",fill.bg_color)
+    player.health_changed.connect(refresh)
+    refresh.call(player.health)
+    var panel := pause_root.get_parent() as PanelContainer
+    panel.add_theme_stylebox_override("panel",Survival.panel(Survival.GOLD))
+    pause_root.get_child(0).text = "SURVIVAL   /   PAUSED"
+    for button in panel.find_children("*","Button",true,false):
+        Survival.button(button)

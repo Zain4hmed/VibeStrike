@@ -12,8 +12,9 @@ const MAX_HEALTH := 100
 const BODY_DAMAGE := 25
 const HEADSHOT_DAMAGE := 50
 const FRIENDLY_FIRE_ENABLED := false
-const NETWORK_PROTOCOL_VERSION := 7
-const NETWORK_BUILD_ID := "fps-arena-visual-20261220-7"
+const COOP := "coop"
+const NETWORK_PROTOCOL_VERSION := 8
+const NETWORK_BUILD_ID := "warehouse-rooms-10"
 const HANDSHAKE_TIMEOUT := 5.0
 const TRAINING_MAP_ID := "training_ground"
 @export_range(1.0, 10.0, 0.5) var respawn_delay_seconds := 3.0
@@ -24,9 +25,14 @@ var status := "Offline"
 var dedicated := false
 var hosting := false
 var networked := false
+var wants_coop := false
+var room := "wifi"
+const LAN_PORT := 9081
+const INTERNET_PORT := 9082
 var selected_map := TRAINING_MAP_ID
 var max_players := MAX_PLAYERS
 var player_ids: Array[int] = []
+var loadouts := {}
 var server_ammo: Dictionary = {}
 var server_health: Dictionary = {}
 var player_teams: Dictionary = {}
@@ -73,6 +79,10 @@ func _ready() -> void:
 			join_address = arg.trim_prefix("--join=")
 		elif arg.begins_with("--map="):
 			selected_map = _normalize_map_id(arg.trim_prefix("--map="))
+	if "--internet" in args:
+		room = "internet"
+		selected_map = COOP
+		if port == DEFAULT_PORT: port = INTERNET_PORT
 	if dedicated:
 		start_dedicated_server(port)
 	elif not join_address.is_empty():
@@ -107,7 +117,7 @@ func _process(delta: float) -> void:
 
 func start_dedicated_server(port: int = DEFAULT_PORT) -> Error:
 	var peer := WebSocketMultiplayerPeer.new()
-	var result := peer.create_server(port, "0.0.0.0")
+	var result := peer.create_server(port, "127.0.0.1" if room=="internet" else "0.0.0.0")
 	if result != OK:
 		_set_status("Server failed to start: %s" % error_string(result))
 		return result
@@ -117,6 +127,7 @@ func start_dedicated_server(port: int = DEFAULT_PORT) -> Error:
 	hosting = true
 	player_ids.clear()
 	spawn_slots.clear()
+	loadouts.clear()
 	server_ammo.clear()
 	server_health.clear()
 	player_teams.clear()
@@ -141,6 +152,7 @@ func host_game(port: int = DEFAULT_PORT, map_id: String = TRAINING_MAP_ID) -> Er
 	selected_map = _normalize_map_id(map_id)
 	player_ids.clear()
 	spawn_slots.clear()
+	loadouts.clear()
 	server_ammo.clear()
 	server_health.clear()
 	player_teams.clear()
@@ -154,12 +166,16 @@ func host_game(port: int = DEFAULT_PORT, map_id: String = TRAINING_MAP_ID) -> Er
 	_set_status("Hosting on port %d (map %s)" % [port, selected_map])
 	return OK
 
-func join_game(address: String, port: int = DEFAULT_PORT) -> Error:
+func join_game(address: String, port: int = DEFAULT_PORT, coop := false) -> Error:
 	var peer := WebSocketMultiplayerPeer.new()
+	wants_coop = coop
 	var clean_address := address.strip_edges()
 	if clean_address.begins_with("ws://") or clean_address.begins_with("wss://"):
 		clean_address = clean_address.trim_prefix("ws://").trim_prefix("wss://")
-	var result := peer.create_client("ws://%s:%d" % [clean_address, port])
+	var endpoint := "ws://%s:%d" % [clean_address, port]
+	if address.begins_with("wss://"):
+		endpoint = address
+	var result := peer.create_client(endpoint)
 	if result != OK:
 		_set_status("Could not start connection: %s" % error_string(result))
 		return result
@@ -169,10 +185,11 @@ func join_game(address: String, port: int = DEFAULT_PORT) -> Error:
 	dedicated = false
 	_server_map_ready = false
 	_pending_spawn_data.clear()
-	multiplayer.connected_to_server.connect(_on_connected_to_server)
-	multiplayer.connection_failed.connect(_on_connection_failed)
-	multiplayer.server_disconnected.connect(_on_server_disconnected)
-	_set_status("Connecting to %s:%d…" % [clean_address, port])
+	if not multiplayer.connected_to_server.is_connected(_on_connected_to_server):
+		multiplayer.connected_to_server.connect(_on_connected_to_server)
+		multiplayer.connection_failed.connect(_on_connection_failed)
+		multiplayer.server_disconnected.connect(_on_server_disconnected)
+	_set_status("Joining Warehouse..." if coop else "Connecting to %s:%d..." % [clean_address,port])
 	return OK
 
 func disconnect_from_game() -> void:
@@ -184,6 +201,7 @@ func disconnect_from_game() -> void:
 	dedicated = false
 	player_ids.clear()
 	spawn_slots.clear()
+	loadouts.clear()
 	server_ammo.clear()
 	server_health.clear()
 	player_teams.clear()
@@ -207,7 +225,7 @@ func _on_connected_to_server() -> void:
 	_handshake_pending = true
 	_handshake_clock = 0.0
 	_set_status("Connected; checking server build…")
-	client_hello.rpc_id(1, NETWORK_PROTOCOL_VERSION, NETWORK_BUILD_ID, team_preference)
+	client_hello.rpc_id(1, NETWORK_PROTOCOL_VERSION, NETWORK_BUILD_ID + "/" + room, team_preference)
 
 func _on_connection_failed() -> void:
 	_fail_connection("Connection failed")
@@ -225,6 +243,7 @@ func _fail_connection(message: String) -> void:
 	dedicated = false
 	player_ids.clear()
 	spawn_slots.clear()
+	loadouts.clear()
 	server_ammo.clear()
 	server_health.clear()
 	player_teams.clear()
@@ -254,6 +273,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 		return
 	player_ids.erase(peer_id)
 	spawn_slots.erase(peer_id)
+	loadouts.erase(peer_id)
 	server_ammo.erase(peer_id)
 	server_health.erase(peer_id)
 	player_teams.erase(peer_id)
@@ -306,13 +326,15 @@ func get_spawn_position(peer_id: int) -> Vector3:
 				occupied[int(spawn_slots[existing_peer])] = true
 		var assigned_slot := -1
 		var start_slot := 0 if team == 0 else 4
-		for candidate in range(start_slot, start_slot + 4):
+		for candidate in range(start_slot, start_slot + (8 if selected_map==COOP else 4)):
 			if not occupied.has(candidate):
 				assigned_slot = candidate
 				break
 		if assigned_slot < 0:
 			assigned_slot = start_slot + posmod(spawn_slots.size(), 4)
 		spawn_slots[peer_id] = assigned_slot
+	if selected_map == COOP:
+		return Vector3(-23,0.1,(int(spawn_slots[peer_id])-3.5)*1.6)
 	return points[int(spawn_slots[peer_id])]
 
 @rpc("authority", "call_local", "reliable")
@@ -350,7 +372,7 @@ func client_hello(protocol_version: int, build_id: String, preferred_team: int =
 	if not multiplayer.is_server():
 		return
 	var requester := multiplayer.get_remote_sender_id()
-	if protocol_version != NETWORK_PROTOCOL_VERSION or build_id != NETWORK_BUILD_ID:
+	if protocol_version != NETWORK_PROTOCOL_VERSION or build_id != NETWORK_BUILD_ID + "/" + room:
 		reject_client.rpc_id(requester, "Incompatible game build. Reload the Web export and restart the dedicated server from C:\\Development\\fps-arena.")
 		await get_tree().create_timer(0.5).timeout
 		if multiplayer.multiplayer_peer is WebSocketMultiplayerPeer:
@@ -386,6 +408,10 @@ func server_hello(protocol_version: int, build_id: String, authoritative_map_id:
 		_fail_connection("Incompatible server build. Update the dedicated server and Web export together.")
 		return
 	var game_root := get_tree().get_first_node_in_group("game_root")
+	if wants_coop and authoritative_map_id != COOP:
+		_fail_connection("Incompatible room. Choose a zombie server.")
+		return
+	selected_map = authoritative_map_id
 	if game_root == null or not game_root.has_method("set_active_map") or not game_root.set_active_map(authoritative_map_id):
 		_fail_connection("The server selected an unavailable map. Update this game build.")
 		return
@@ -398,7 +424,7 @@ func server_hello(protocol_version: int, build_id: String, authoritative_map_id:
 		spawn_player(int(peer_id), spawn.position, int(spawn.magazine), int(spawn.reserve), int(spawn.team))
 
 func _normalize_map_id(_map_id: String) -> String:
-	return TRAINING_MAP_ID
+	return COOP if _map_id==COOP else TRAINING_MAP_ID
 
 @rpc("authority", "call_remote", "reliable")
 func reject_client(reason: String) -> void:
@@ -466,7 +492,7 @@ func process_authoritative_fire(peer_id: int, requested_direction: Vector3 = Vec
 	query.exclude = excluded
 	var hit: Dictionary = shooter.get_world_3d().direct_space_state.intersect_ray(query)
 
-	var fire_rate: float = shooter.rifle.fire_rate_rpm
+	var fire_rate: float = 850.0 if loadouts.get(peer_id,{}).get("slot",0)==1 else shooter.rifle.fire_rate_rpm
 	ammo.mag = int(ammo.mag) - 1
 	server_ammo[peer_id] = ammo
 	shot_cooldowns[peer_id] = now + 60.0 / maxf(1.0, fire_rate)
@@ -482,7 +508,11 @@ func process_authoritative_fire(peer_id: int, requested_direction: Vector3 = Vec
 			if target != null and target.has_method("apply_damage"):
 				var hit_zone := "head" if hitbox.name == "HeadHitbox" else "body"
 				var damage := HEADSHOT_DAMAGE if hit_zone == "head" else BODY_DAMAGE
-				if target.is_in_group("targets"):
+				if selected_map == COOP and target.is_in_group("infected"):
+					var remaining:int = target.apply_damage(damage,hit_zone,origin)
+					_notify_confirmed_damage(-1,hit.position,damage,hit_zone)
+					_notify_shooter_hit(peer_id,-2 if remaining==0 else -1,hit_zone)
+				elif target.is_in_group("targets"):
 					var was_active: bool = target.active
 					target.apply_damage(damage, hit_zone)
 					if was_active:
@@ -491,7 +521,7 @@ func process_authoritative_fire(peer_id: int, requested_direction: Vector3 = Vec
 				else:
 					var target_peer_id := int(target.peer_identifier)
 					var protected := now < float(spawn_protection_until.get(target_peer_id, 0.0))
-					if target_peer_id != peer_id and player_ids.has(target_peer_id) and teams_can_damage(int(player_teams.get(peer_id, -1)), int(player_teams.get(target_peer_id, -2)), protected, target.is_dead):
+					if selected_map != COOP and target_peer_id != peer_id and player_ids.has(target_peer_id) and teams_can_damage(int(player_teams.get(peer_id, -1)), int(player_teams.get(target_peer_id, -2)), protected, target.is_dead):
 						var new_health: int = target.apply_damage(damage, hit_zone)
 						server_health[target_peer_id] = new_health
 						replicate_player_health.rpc(target_peer_id, new_health, peer_id)
@@ -515,6 +545,7 @@ func _notify_confirmed_damage(target_peer_id: int, target_position: Vector3, dam
 
 @rpc("authority", "call_local", "reliable")
 func confirmed_damage_number(target_peer_id: int, target_position: Vector3, damage: int, hit_zone: String) -> void:
+	if dedicated: return
 	ImpactEffects.spawn_player_hit(target_position, hit_zone == "head")
 	get_tree().call_group("hud", "show_damage_number", target_position, damage, hit_zone == "head")
 
@@ -524,6 +555,7 @@ func replicate_environment_impact(position: Vector3, normal: Vector3, surface_ty
 		return
 	if normal.length_squared() < 0.5 or normal.length_squared() > 1.5:
 		return
+	if dedicated: return
 	ImpactEffects.spawn_environment_hit(position, normal.normalized(), surface_type)
 
 func _notify_shooter_hit(shooter_peer_id: int, target_id: int, hit_zone: String) -> void:
@@ -534,7 +566,10 @@ func _notify_shooter_hit(shooter_peer_id: int, target_id: int, hit_zone: String)
 
 func _sync_ammo(peer_id: int, reload_completed: bool = false) -> void:
 	var ammo: Dictionary = server_ammo.get(peer_id, {"mag":MAGAZINE_CAPACITY,"reserve":STARTING_RESERVE})
-	rpc("update_ammo", peer_id, int(ammo.mag), int(ammo.reserve), reload_completed)
+	if selected_map==COOP and peer_id!=1:
+		update_ammo.rpc_id(peer_id,peer_id,int(ammo.mag),int(ammo.reserve),reload_completed)
+	else:
+		rpc("update_ammo", peer_id, int(ammo.mag), int(ammo.reserve), reload_completed)
 
 func _server_reload(peer_id: int) -> void:
 	if not multiplayer.is_server() or not peer_id in player_ids:
@@ -588,7 +623,7 @@ func replicate_player_health(peer_id: int, health_value: int, attacker_peer_id: 
 	var target := get_tree().get_first_node_in_group("player_%d" % peer_id)
 	if target and target.has_method("set_authoritative_health"):
 		target.set_authoritative_health(health_value)
-	if peer_id == multiplayer.get_unique_id():
+	if attacker_peer_id!=-2 and peer_id == multiplayer.get_unique_id():
 		get_tree().call_group("hud", "damage_received", attacker_peer_id)
 
 func _handle_player_elimination(killer_id: int, victim_id: int, hit_zone: String) -> void:
@@ -598,6 +633,10 @@ func _handle_player_elimination(killer_id: int, victim_id: int, hit_zone: String
 	reload_tokens.erase(victim_id)
 	var victim := get_tree().get_first_node_in_group("player_%d" % victim_id)
 	if victim == null:
+		return
+	if selected_map == COOP:
+		replicate_death.rpc(victim_id,killer_id,respawn_delay_seconds)
+		_respawn_after_delay(victim_id)
 		return
 	_drop_weapon(victim_id, victim.global_position)
 	player_deaths[victim_id] = int(player_deaths.get(victim_id, 0)) + 1
@@ -829,6 +868,8 @@ func set_team_preference(team: int) -> void:
 	team_preference = clampi(team, -1, 1)
 
 func _choose_team(preferred: int = -1) -> int:
+	if selected_map == COOP:
+		return 0
 	var counts := [0, 0]
 	for team_value in player_teams.values():
 		if int(team_value) in [0, 1]:
@@ -863,3 +904,47 @@ func _reset_match_state() -> void:
 
 func _make_match_state() -> Dictionary:
 	return {"teams": player_teams.duplicate(), "kills": player_kills.duplicate(), "deaths": player_deaths.duplicate(), "scores": team_scores.duplicate(), "finished": match_finished}
+
+func zombie_strike(victim:CharacterBody3D, amount:int) -> void:
+	if not multiplayer.is_server() or selected_map!=COOP:
+		return
+	var id:int = victim.peer_identifier
+	if not player_ids.has(id) or victim.is_dead or Time.get_ticks_msec()/1000.0 < spawn_protection_until.get(id,0.0):
+		return
+	var hp:int = victim.apply_damage(amount)
+	server_health[id] = hp
+	replicate_player_health.rpc(id,hp,-1)
+	if hp==0:
+		_handle_player_elimination(-1,id,"body")
+
+# The rack is available once per survivor. Only the server exchanges magazines.
+@rpc("any_peer","call_remote","reliable")
+func select_weapon(next:int) -> void:
+	if not multiplayer.is_server() or selected_map!=COOP: return
+	var id := multiplayer.get_remote_sender_id()
+	if not player_ids.has(id): return
+	var pawn = get_tree().get_first_node_in_group("player_%d"%id)
+	if not pawn or pawn.is_dead or reload_tokens.has(id) or next not in [0,1]:
+		slot_result.rpc_id(id,-1,Vector2i.ZERO)
+		return
+	if not loadouts.has(id):
+		var rack := preload("res://scripts/environment/offline_slots.gd").RACK
+		var ray := PhysicsRayQueryParameters3D.create(pawn.global_position+Vector3.UP,rack,1)
+		if next!=1 or pawn.global_position.distance_to(rack)>2.6 or not pawn.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+			slot_result.rpc_id(id,-1,Vector2i.ZERO)
+			return
+		loadouts[id] = {"slot":0,"stored":{"mag":30,"reserve":90}}
+	var state:Dictionary = loadouts[id]
+	if state.slot!=next:
+		var old:Dictionary = server_ammo[id]
+		server_ammo[id] = state.stored
+		state.stored = old
+		state.slot = next
+	var active:Dictionary = server_ammo[id]
+	slot_result.rpc_id(id,next,Vector2i(active.mag,active.reserve))
+
+@rpc("authority","call_remote","reliable")
+func slot_result(next:int, ammo:Vector2i) -> void:
+	var pawn = get_tree().get_first_node_in_group("player")
+	if pawn and pawn.has_node("Loadout"):
+		pawn.get_node("Loadout").accept_slot(next,ammo)

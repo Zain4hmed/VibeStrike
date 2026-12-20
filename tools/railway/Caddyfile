@@ -1,0 +1,16 @@
+{
+    admin off
+    auto_https off
+}
+:8080 {
+    handle /coop {
+        reverse_proxy 127.0.0.1:9082
+    }
+    handle {
+        root * /app/web
+        header Cache-Control "no-cache"
+        file_server {
+            precompressed gzip
+        }
+    }
+}

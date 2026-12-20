@@ -1,0 +1,10 @@
+# Set ARENA_DOMAIN to the public hostname of the deployed server.
+{$ARENA_DOMAIN} {
+    handle /coop {
+        reverse_proxy 127.0.0.1:9082
+    }
+    handle {
+        root * .godot/coop-web
+        file_server
+    }
+}

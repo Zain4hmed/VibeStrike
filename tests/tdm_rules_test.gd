@@ -1,8 +1,12 @@
 extends SceneTree
 
-const Rules = preload("res://scripts/network/network_manager.gd")
+var Rules:Script
 
 func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	Rules = root.get_node("NetworkManager").get_script()
 	_test_team_balance()
 	_test_friendly_fire_and_protection()
 	_test_match_threshold()

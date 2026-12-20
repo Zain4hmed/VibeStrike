@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://c2pdr1xhrn7t0"
+path="res://.godot/imported/CardboardBox_01.obj-11a57878771b84a4ed8bed59a3c4a2df.mesh"
+
+[deps]
+
+files=["res://.godot/imported/CardboardBox_01.obj-11a57878771b84a4ed8bed59a3c4a2df.mesh"]
+
+source_file="res://assets/maps/warehouse/CardboardBox_01.obj"
+dest_files=["res://.godot/imported/CardboardBox_01.obj-11a57878771b84a4ed8bed59a3c4a2df.mesh", "res://.godot/imported/CardboardBox_01.obj-11a57878771b84a4ed8bed59a3c4a2df.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

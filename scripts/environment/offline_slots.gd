@@ -3,19 +3,28 @@ extends CanvasLayer
 const MODEL = preload("res://assets/victory/victory.glb")
 @onready var player: CharacterBody3D = get_parent()
 @onready var gun = player.get_node("Head/Camera3D/Rifle")
+const RACK := Vector3(-8.5,0.74,0)
+var switch_button := Button.new()
+var waiting := false
 var pickup: Node3D
 var smg: Node3D
 var prompt := Label.new()
 var rounds := [Vector2i.ZERO, Vector2i(30, 90)]
 var slot := 0
 var original_rate: float
+var pad := -1
+var hit_sound := AudioStreamPlayer.new()
 
 func _ready() -> void:
 	original_rate = gun.fire_rate_rpm
+	hit_sound.stream = preload("res://assets/audio/undead/snap.ogg")
+	hit_sound.max_polyphony = 4
+	add_child(hit_sound)
+	gun.hit_confirmed.connect(_confirm_hit)
 	pickup = MODEL.instantiate()
 	player.add_child(pickup)
 	pickup.top_level = true
-	pickup.global_position = player.global_position - player.global_basis.z * 3.5 + Vector3.UP * 0.65
+	pickup.global_position = Vector3(0,0.74,24) if player.get_parent().active_map_id == "forgotten" else RACK
 	pickup.rotation.y = player.rotation.y + PI / 2
 	pickup.scale = Vector3.ONE * 0.55
 	var tag := Label3D.new()
@@ -23,8 +32,18 @@ func _ready() -> void:
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.position.y = 0.85
 	tag.font_size = 64
+	tag.visibility_range_end = 18
 	tag.modulate = Color("#ffd576")
 	pickup.add_child(tag)
+	add_child(switch_button)
+	switch_button.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	switch_button.offset_left = -100
+	switch_button.offset_right = 100
+	switch_button.offset_top = -145
+	switch_button.offset_bottom = -96
+	switch_button.focus_mode = Control.FOCUS_NONE
+	switch_button.pressed.connect(_touch_slot)
+	switch_button.hide()
 	add_child(prompt)
 	prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	prompt.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -32,20 +51,78 @@ func _ready() -> void:
 	prompt.add_theme_constant_override("outline_size", 6)
 	prompt.add_theme_color_override("font_outline_color", Color.BLACK)
 
+func _confirm_hit(killed: bool) -> void:
+	hit_sound.pitch_scale = 0.72 if killed else randf_range(1.15, 1.35)
+	hit_sound.volume_db = -5 if killed else -10
+	hit_sound.play()
+	if pad >= 0 and Input.get_connected_joypads().has(pad):
+		Input.start_joy_vibration(pad, 0.28, 0.55 if killed else 0.18, 0.09 if killed else 0.045)
+
+func _physics_process(_delta: float) -> void:
+	if player.is_dead or player.gameplay_suspended or gun.busy:
+		return
+	if not waiting and gun.ammo == 0 and gun.reserve > 0:
+		player._request_reload()
+
 func _near() -> bool:
 	return is_instance_valid(pickup) and player.global_position.distance_to(pickup.global_position) < 2.4
 
 func _process(delta: float) -> void:
+	switch_button.visible = player.networked and (DisplayServer.is_touchscreen_available() or OS.has_feature("web_android") or OS.has_feature("web_ios")) and not player.is_dead and not player.gameplay_suspended and (smg!=null or _near())
+	switch_button.text = ("Swap to SMG" if slot==0 else "Swap to pistol") if smg else "Pick up SMG"
 	if not smg:
-		prompt.text = "[E]  Pick up Victory SMG" if _near() else ""
+		prompt.text = "[E / X]  Pick up Victory SMG" if _near() else ""
 		return
 	if slot == 1:
 		_follow_hands(delta)
 
 func _input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo or gun.busy or player.gameplay_suspended:
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion and absf(event.axis_value) > 0.45:
+		pad = event.device
+	elif event is InputEventKey or event is InputEventMouseButton:
+		pad = -1
+	var use_key:bool = event is InputEventKey and event.keycode == KEY_E and not event.echo
+	var use_pad:bool = event is InputEventJoypadButton and event.button_index == JOY_BUTTON_X
+	if use_key or use_pad:
+		var village := get_tree().get_first_node_in_group("village_actions")
+		if village and village.interact(event.pressed):
+			get_viewport().set_input_as_handled()
+			return
+	if gun.busy or player.gameplay_suspended or player.is_dead:
 		return
-	if event.keycode == KEY_E and _near():
+	var collect := false
+	var next := -1
+	if event is InputEventKey and event.pressed and not event.echo:
+		collect = event.keycode == KEY_E
+		if event.keycode in [KEY_1, KEY_2]:
+			next = 0 if event.keycode == KEY_1 else 1
+	elif event is InputEventJoypadButton and event.pressed:
+		collect = event.button_index == JOY_BUTTON_X
+		if event.button_index == JOY_BUTTON_Y:
+			next = 1 - slot
+	if collect and _near():
+		get_viewport().set_input_as_handled()
+		_select(1)
+	elif smg and next >= 0:
+		get_viewport().set_input_as_handled()
+		_select(next)
+
+func _touch_slot() -> void:
+	if not gun.busy and not player.gameplay_suspended and not player.is_dead:
+		_select(1-slot)
+
+func _select(next:int) -> void:
+	if waiting or next==slot: return
+	if player.networked:
+		waiting = true
+		NetworkManager.select_weapon.rpc_id(1,next)
+	else:
+		accept_slot(next,rounds[next])
+
+func accept_slot(next:int, ammo:Vector2i) -> void:
+	waiting = false
+	if next<0: return
+	if next==1 and not smg:
 		smg = pickup
 		pickup = null
 		smg.get_child(-1).queue_free()
@@ -54,9 +131,8 @@ func _input(event: InputEvent) -> void:
 		_prepare_smg()
 		prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 		prompt.offset_top = -100
-		_equip(1)
-	elif smg and event.keycode in [KEY_1, KEY_2]:
-		_equip(0 if event.keycode == KEY_1 else 1)
+	rounds[next] = ammo
+	_equip(next)
 
 func _equip(next: int) -> void:
 	rounds[slot] = Vector2i(gun.ammo, gun.reserve)
@@ -73,7 +149,7 @@ func _equip(next: int) -> void:
 	smg.visible = slot == 1
 	gun.fire_rate_rpm = original_rate if slot == 0 else 850.0
 	gun.set_network_ammo(rounds[slot].x, rounds[slot].y)
-	prompt.text = "[1 PISTOL]     2 SMG" if slot == 0 else "1 PISTOL     [2 SMG]"
+	prompt.text = ("[1 PISTOL]     2 SMG" if slot == 0 else "1 PISTOL     [2 SMG]") + "     Y  Switch"
 
 # Read the original animation, but pose only the SMG skeleton.
 var arm_rig := Skeleton3D.new()
@@ -191,3 +267,8 @@ func _pose_arms(delta: float) -> void:
 	wrist_pose.basis = Basis.IDENTITY.slerp(turn.orthonormalized(), support_weight) * wrist_pose.basis
 	arm_rig.set_bone_global_pose(wrist, wrist_pose)
 
+func _exit_tree() -> void:
+	# Without a pickup these helpers never entered the scene tree.
+	for helper in [arm_rig, hands, casing]:
+		if is_instance_valid(helper) and helper.get_parent() == null:
+			helper.free()

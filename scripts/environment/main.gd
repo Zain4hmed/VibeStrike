@@ -1,4 +1,5 @@
 extends Node3D
+const Survival = preload("res://scripts/ui/survival_style.gd")
 
 const ArenaScenePath := "res://scenes/arena/arena.tscn"
 const PlayerScene = preload("res://scenes/player/player.tscn")
@@ -8,42 +9,43 @@ const WeaponPickupScene = preload("res://scenes/weapons/weapon_pickup.tscn")
 var players: Dictionary = {}
 var menu_layer: CanvasLayer
 var status_label: Label
-var count_label: Label
-var ip_field: LineEdit
-var port_field: LineEdit
 var menu_panel: PanelContainer
-var detected_server_label: Label
 var detected_server_address := ""
 var is_web_export := false
-var is_mobile_web := false
 var diagnostics_label: Label
 var _diagnostics_clock := 0.0
 var map_container: Node3D
 var active_map: Node3D
+var offline_map := OptionButton.new()
 var active_map_id := ""
 var weapon_pickups: Dictionary = {}
-var team_choice_label: Label
-var team_choice_buttons: Array[Button] = []
 
 func _ready() -> void:
     add_to_group("game_root")
     map_container = Node3D.new()
     map_container.name = "MapContainer"
     add_child(map_container)
-    set_active_map(NetworkManager.selected_map)
+    set_active_map(NetworkManager.selected_map if NetworkManager.dedicated else "warehouse")
     NetworkManager.status_changed.connect(_on_network_status)
-    NetworkManager.player_count_changed.connect(_on_player_count)
     for peer_id in NetworkManager.player_ids:
         spawn_network_player(peer_id, NetworkManager.get_spawn_position(peer_id), true, int(NetworkManager.player_teams.get(peer_id, 0)))
     if NetworkManager.dedicated:
+        offline_map.free()
         return
     if OS.is_debug_build():
         _build_diagnostics()
     is_web_export = OS.has_feature("web")
-    is_mobile_web = OS.has_feature("web_android") or OS.has_feature("web_ios")
-    if is_web_export:
-        detected_server_address = _detect_browser_server_address()
     _build_menu()
+    if is_web_export and ClassDB.class_exists("JavaScriptBridge"):
+        var invite = JavaScriptBridge.eval("new URLSearchParams(location.search).get('room') || new URLSearchParams(location.search).get('mode')")
+        if invite in ["wifi","internet","coop"]:
+            # WebGL startup can stall the browser before the socket is polled.
+            status_label.text = "Preparing Warehouse..."
+            for frame in 4:
+                await get_tree().process_frame
+            if not NetworkManager.networked:
+                retry_invite = true
+                _join_room("internet" if invite=="internet" else "wifi")
     if NetworkManager.networked and not NetworkManager.hosting:
         _on_network_status(NetworkManager.status)
 
@@ -94,149 +96,98 @@ func _add_targets() -> void:
         target.network_target_index = index
         add_child(target)
 
+var retry_invite := false
+var lobby_camera:Camera3D
+var rooms:Array[Button] = []
+const PUBLIC_HOST := "warehouse-production-e071aa8d.up.railway.app"
+const WIFI_HOST := "192.168.1.4"
+
+func _lobby_view() -> void:
+    lobby_camera = Camera3D.new()
+    active_map.add_child(lobby_camera)
+    lobby_camera.position = Vector3(-8.6,2.3,8.0)
+    lobby_camera.look_at(Vector3(3,1.55,-6))
+    lobby_camera.current = true
+
 func _build_menu() -> void:
+    _lobby_view()
+    offline_map.add_item("Village")
+    offline_map.add_item("Warehouse")
+    offline_map.hide()
     menu_layer = CanvasLayer.new()
     menu_layer.layer = 20
     add_child(menu_layer)
-    var backdrop := ColorRect.new()
-    backdrop.color = Color(0.035,0.055,0.065,0.94)
-    backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-    menu_layer.add_child(backdrop)
+    menu_layer.add_child(offline_map)
+    var shade := ColorRect.new()
+    shade.color = Color("#08111ab5")
+    shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    menu_layer.add_child(shade)
+    var center := CenterContainer.new()
+    center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    menu_layer.add_child(center)
     menu_panel = PanelContainer.new()
-    menu_panel.custom_minimum_size = Vector2(500,620)
-    menu_panel.set_anchors_preset(Control.PRESET_CENTER)
-    menu_panel.position = Vector2(-250,-310)
-    menu_layer.add_child(menu_panel)
+    var box := Survival.panel(Survival.GOLD,Color("#101a22f5"))
+    box.set_content_margin_all(24)
+    menu_panel.add_theme_stylebox_override("panel",box)
+    center.add_child(menu_panel)
     var column := VBoxContainer.new()
     column.add_theme_constant_override("separation",12)
     menu_panel.add_child(column)
-    var title := Label.new()
-    title.text = "FPS ARENA  /  LAN MATCH"
-    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    title.add_theme_font_size_override("font_size",26)
-    column.add_child(title)
-    status_label = Label.new()
-    status_label.text = NetworkManager.status
-    status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    column.add_child(status_label)
-    count_label = Label.new()
-    count_label.text = "Players: 0 / %d" % NetworkManager.max_players
-    count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    column.add_child(count_label)
-    team_choice_label = Label.new()
-    team_choice_label.text = "CHOOSE TEAM  •  BLUE 0 / RED 0"
-    team_choice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    column.add_child(team_choice_label)
-    var team_choices := HBoxContainer.new()
-    team_choices.add_theme_constant_override("separation", 8)
-    column.add_child(team_choices)
-    for choice in [["Auto Balance", -1], ["Blue Team", 0], ["Red Team", 1]]:
-        var team_button := Button.new()
-        team_button.text = choice[0]
-        team_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        team_button.pressed.connect(_select_team.bind(int(choice[1])))
-        team_choices.add_child(team_button)
-        team_choice_buttons.append(team_button)
-    var map_label := Label.new()
-    map_label.text = "Training Ground"
-    map_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    column.add_child(map_label)
-    port_field = LineEdit.new()
-    port_field.text = str(NetworkManager.DEFAULT_PORT)
-    port_field.placeholder_text = "Port"
-    port_field.max_length = 5
-    column.add_child(port_field)
-    port_field.visible = not is_mobile_web
-    var host_button := Button.new()
-    host_button.text = "Host Game"
-    host_button.pressed.connect(_host_game)
-    column.add_child(host_button)
-    host_button.visible = not is_web_export
-    ip_field = LineEdit.new()
-    ip_field.text = detected_server_address if is_web_export else "127.0.0.1"
-    ip_field.placeholder_text = "Detected server address" if is_mobile_web else "Server IP address"
-    ip_field.editable = not is_mobile_web
-    if is_mobile_web:
-        ip_field.focus_mode = Control.FOCUS_NONE
-    column.add_child(ip_field)
-    detected_server_label = Label.new()
-    detected_server_label.text = "Detected server: %s:%d" % [detected_server_address, NetworkManager.DEFAULT_PORT] if not detected_server_address.is_empty() else "Server address could not be detected."
-    detected_server_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    detected_server_label.visible = is_web_export
-    column.add_child(detected_server_label)
-    var join_lan_button := Button.new()
-    join_lan_button.text = "Join LAN Server  (%s:%d)" % [detected_server_address, NetworkManager.DEFAULT_PORT] if not detected_server_address.is_empty() else "Join LAN Server"
-    join_lan_button.disabled = detected_server_address.is_empty()
-    join_lan_button.pressed.connect(_join_detected_lan_server)
-    join_lan_button.visible = is_web_export
-    column.add_child(join_lan_button)
-    var join_button := Button.new()
-    join_button.text = "Join Game"
-    join_button.pressed.connect(_join_game)
-    column.add_child(join_button)
-    join_button.visible = not is_mobile_web
-    var disconnect_button := Button.new()
-    disconnect_button.text = "Disconnect"
-    disconnect_button.pressed.connect(_disconnect_game)
-    column.add_child(disconnect_button)
-    var offline_button := Button.new()
-    offline_button.text = "Play Offline Test"
-    offline_button.pressed.connect(_play_offline)
-    column.add_child(offline_button)
-    var help := Label.new()
-    help.text = "WASD move  •  Mouse look  •  Space jump  •  Shift sprint"
-    help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    column.add_child(help)
+    _caption(column,"ZOMBIE SURVIVAL     /     CO-OP",14,Survival.GOLD)
+    _caption(column,"WAREHOUSE",40,Color.WHITE)
+    for key in ["wifi","internet"]:
+        var button := Button.new()
+        button.text = "Local Wi-Fi" if key=="wifi" else "Internet"
+        button.custom_minimum_size = Vector2(310,54)
+        button.add_theme_font_size_override("font_size",19)
+        Survival.button(button)
+        button.pressed.connect(_join_room.bind(key))
+        column.add_child(button)
+        rooms.append(button)
+    status_label = _caption(column,"Choose a room   /   Up to 8 players",14,Color("#bed1cf"))
+    status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    rooms[0].grab_focus()
 
-func _port() -> int:
-    var value := port_field.text.to_int()
-    return clampi(value if value > 0 else NetworkManager.DEFAULT_PORT, 1, 65535)
+func _caption(column:Control, title:String, size:int, color:Color) -> Label:
+    var label := Label.new()
+    label.text = title
+    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    label.add_theme_font_size_override("font_size",size)
+    label.add_theme_color_override("font_color",color)
+    column.add_child(label)
+    return label
 
-func _host_game() -> void:
-    _clear_game_huds()
-    if not set_active_map("training_ground"):
+func _join_room(key:String) -> void:
+    if NetworkManager.networked: return
+    var browser := is_web_export and ClassDB.class_exists("JavaScriptBridge")
+    var secure := browser and bool(JavaScriptBridge.eval("location.protocol === 'https:'"))
+    var host := WIFI_HOST
+    var port := NetworkManager.LAN_PORT
+    if key=="internet":
+        host = PUBLIC_HOST
+        if host.is_empty():
+            status_label.text = "Internet room is awaiting deployment."
+            return
+        host = "wss://"+host+"/coop"
+        port = NetworkManager.INTERNET_PORT
+    elif secure:
+        # HTTPS cannot connect to a plaintext LAN WebSocket.
+        JavaScriptBridge.eval("location.href="+JSON.stringify("http://"+WIFI_HOST+":8081/?room=wifi"))
         return
-    var result: Error = NetworkManager.host_game(_port(), "training_ground")
-    if result == OK:
-        _hide_menu()
-
-func _join_game() -> void:
-    NetworkManager.join_game(ip_field.text, _port())
-
-func _join_detected_lan_server() -> void:
-    if detected_server_address.is_empty():
-        return
-    NetworkManager.join_game(detected_server_address, NetworkManager.DEFAULT_PORT)
-
-func _detect_browser_server_address() -> String:
-    if not OS.has_feature("web"):
-        return ""
-    if not Engine.has_singleton("JavaScriptBridge"):
-        return ""
-    var js_result: Variant = JavaScriptBridge.eval("JSON.stringify({hostname: window.location.hostname, server: new URLSearchParams(window.location.search).get('server') || ''})")
-    if typeof(js_result) != TYPE_STRING or String(js_result).is_empty():
-        return ""
-    var location_data: Variant = JSON.parse_string(String(js_result))
-    if typeof(location_data) != TYPE_DICTIONARY:
-        return ""
-    var hostname := String(location_data.get("hostname", "")).strip_edges()
-    var override := String(location_data.get("server", "")).strip_edges()
-    if not override.is_empty():
-        hostname = override
-    hostname = hostname.trim_prefix("http://").trim_prefix("https://").trim_prefix("ws://").trim_prefix("wss://")
-    if hostname.contains("/"):
-        hostname = hostname.get_slice("/", 0)
-    return hostname
+    elif browser:
+        host = str(JavaScriptBridge.eval("location.hostname"))
+    NetworkManager.room = key
+    NetworkManager.join_game(host,port,true)
 
 func _play_offline() -> void:
     NetworkManager.disconnect_from_game()
     _clear_game_huds()
-    if not set_active_map("training_ground"):
+    var village := offline_map.selected == 0
+    if not set_active_map("forgotten" if village else "warehouse"):
         return
-    spawn_network_player(1, NetworkManager.get_spawn_position(1), false, 0)
+    spawn_network_player(1, Vector3(0,0.1,28) if village else Vector3(-23, 0.1, 0), false, 0)
     players[1].add_child(preload("res://scripts/environment/offline_slots.gd").new())
+    players[1].add_child(preload("res://scripts/environment/offline_swarm.gd").new())
     _hide_menu()
 
 func _disconnect_game() -> void:
@@ -245,6 +196,7 @@ func _disconnect_game() -> void:
 func return_to_main_menu() -> void:
     NetworkManager.disconnect_from_game()
     clear_network_players()
+    if active_map_id == "coop": set_active_map("warehouse")
     _clear_game_huds()
     _show_menu()
 
@@ -265,16 +217,24 @@ func _on_network_status(message: String) -> void:
         return
     status_label.text = message
     if message.begins_with("Spawned as peer"):
+        retry_invite = false
         _hide_menu()
+    elif message=="Connection failed" and retry_invite:
+        retry_invite = false
+        status_label.text = "Retrying connection..."
+        await get_tree().create_timer(1.0).timeout
+        if not NetworkManager.networked and menu_layer.visible:
+            _join_room(NetworkManager.room)
     elif message == "Connection failed" or message == "Server disconnected" or message.begins_with("Incompatible") or message.begins_with("Server is full") or message.begins_with("Server compatibility check timed out"):
         _clear_game_huds()
+        if active_map_id == "coop": set_active_map("warehouse")
         _show_menu()
 
 func get_active_map() -> Node3D:
     return active_map
 
 func set_active_map(_map_id: String) -> bool:
-    if active_map_id == "training_ground" and is_instance_valid(active_map):
+    if active_map_id == _map_id and is_instance_valid(active_map) and _map_id=="training_ground":
         return true
     if not players.is_empty():
         return false
@@ -283,6 +243,27 @@ func set_active_map(_map_id: String) -> bool:
     for child in map_container.get_children():
         map_container.remove_child(child)
         child.queue_free()
+    if not NetworkManager.dedicated:
+        get_viewport().mesh_lod_threshold = 3.0 if _map_id!="training_ground" else 1.0
+    if _map_id == "forgotten":
+        active_map = preload("res://scripts/environment/forgotten.gd").new()
+        map_container.add_child(active_map)
+        for light in active_map.find_children("*","DirectionalLight3D",true,false):
+            light.shadow_enabled = false
+        active_map_id = _map_id
+        return true
+    if _map_id in ["warehouse","coop"]:
+        active_map = preload("res://scripts/environment/warehouse.gd").new()
+        active_map.name = "Warehouse"
+        map_container.add_child(active_map)
+        for light in active_map.find_children("*","DirectionalLight3D",true,false):
+            light.shadow_enabled = false
+        active_map_id = _map_id
+        if _map_id == "coop":
+            var director = preload("res://scripts/environment/coop_swarm.gd").new()
+            director.name = "Survival"
+            active_map.add_child(director)
+        return true
     var scene: PackedScene = load(ArenaScenePath)
     active_map = scene.instantiate()
     active_map.name = "TrainingGround"
@@ -292,30 +273,8 @@ func set_active_map(_map_id: String) -> bool:
     _add_targets()
     return true
 
-func _on_player_count(count: int) -> void:
-    if is_instance_valid(count_label):
-        count_label.text = "Players: %d / %d" % [count, NetworkManager.max_players]
-    _refresh_team_choice_label()
-
-func _select_team(team: int) -> void:
-    NetworkManager.set_team_preference(team)
-    _refresh_team_choice_label()
-
-func _refresh_team_choice_label() -> void:
-    if not is_instance_valid(team_choice_label):
-        return
-    var blue := 0
-    var red := 0
-    for team in NetworkManager.player_teams.values():
-        if int(team) == 0:
-            blue += 1
-        elif int(team) == 1:
-            red += 1
-    var selected := "AUTO BALANCE" if NetworkManager.team_preference < 0 else "BLUE TEAM" if NetworkManager.team_preference == 0 else "RED TEAM"
-    team_choice_label.text = "%s  •  BLUE %d / RED %d" % [selected, blue, red]
-
 func refresh_team_counts() -> void:
-    _refresh_team_choice_label()
+    pass
 
 func _hide_menu() -> void:
     if is_instance_valid(menu_layer):
@@ -326,6 +285,8 @@ func _hide_menu() -> void:
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if touch_device else Input.MOUSE_MODE_CAPTURED
 
 func _show_menu() -> void:
+    if not is_instance_valid(lobby_camera): _lobby_view()
+    if not rooms.is_empty(): rooms[0].grab_focus()
     if is_instance_valid(menu_layer):
         menu_layer.visible = true
     for existing_hud in get_tree().get_nodes_in_group("hud"):
@@ -354,6 +315,10 @@ func spawn_network_player(peer_id: int, spawn_position: Vector3, use_network: bo
         player.target_yaw = player.rotation.y
     players[peer_id] = player
     add_child(player)
+    if use_network and player.local_control and active_map_id=="coop":
+        var slots = preload("res://scripts/environment/offline_slots.gd").new()
+        slots.name = "Loadout"
+        player.add_child(slots)
     if not player.local_control:
         _install_remote_character_visual(player, team)
 
