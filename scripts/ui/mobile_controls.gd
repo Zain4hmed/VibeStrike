@@ -3,6 +3,8 @@ extends Control
 signal movement_changed(value: Vector2)
 signal sprint_changed(pressed: bool)
 signal fire_changed(pressed: bool)
+signal crouch_requested
+signal prone_requested
 signal jump_requested
 signal reload_requested
 signal look_dragged(relative: Vector2)
@@ -40,6 +42,9 @@ var _jump_center := Vector2.ZERO
 var _jump_radius := 40.0
 var _reload_center := Vector2.ZERO
 var _reload_radius := 36.0
+var _crouch_center := Vector2.ZERO
+var _prone_center := Vector2.ZERO
+var _stance_radius := 34.0
 var _sprint_center := Vector2.ZERO
 var _sprint_radius := 38.0
 var _safe_left := 18.0
@@ -131,6 +136,9 @@ func _update_layout() -> void:
     _sprint_radius = maxf(34.0, 38.0 * _ui_scale)
     _joystick_center = Vector2(_safe_left + _joystick_radius + margin, size.y - _safe_bottom - _joystick_radius - margin)
     _joystick_knob = _joystick_center + _joystick_vector * _joystick_radius * 0.62
+    _stance_radius = maxf(30.0, 34.0 * _ui_scale)
+    _crouch_center = Vector2(_joystick_center.x, _joystick_center.y - _joystick_radius - _stance_radius - margin)
+    _prone_center = _crouch_center + Vector2(_stance_radius * 2.35, 0)
     _sprint_center = Vector2(_joystick_center.x + _joystick_radius + _sprint_radius + margin * 0.55, _joystick_center.y - _sprint_radius * 1.45)
     _fire_center = Vector2(size.x - _safe_right - _fire_radius - margin, size.y - _safe_bottom - _fire_radius - margin)
     _top_button_radius = maxf(24.0, 28.0 * _ui_scale)
@@ -187,6 +195,10 @@ func _begin_touch(index: int, point: Vector2) -> void:
         "fire":
             fire_held = true
             fire_changed.emit(true)
+        "crouch":
+            crouch_requested.emit()
+        "prone":
+            prone_requested.emit()
         "jump":
             _jump_feedback_time = 0.16
             jump_requested.emit()
@@ -265,6 +277,10 @@ func _button_role_at(point: Vector2) -> String:
         return "jump"
     if point.distance_to(_reload_center) <= _reload_radius:
         return "reload"
+    if point.distance_to(_crouch_center) <= _stance_radius:
+        return "crouch"
+    if point.distance_to(_prone_center) <= _stance_radius:
+        return "prone"
     if point.distance_to(_sprint_center) <= _sprint_radius:
         return "sprint"
     return ""
@@ -371,6 +387,8 @@ func _draw() -> void:
     draw_arc(_joystick_knob, _joystick_radius * 0.34, 0.0, TAU, 48, Color(0.94, 0.97, 0.92, 0.68), 2.0 * _ui_scale, true)
     _draw_button(_pause_center, _top_button_radius, "II", Color(0.34, 0.43, 0.48, 0.54), false)
     _draw_button(_fullscreen_center, _top_button_radius, "FS", Color(0.34, 0.43, 0.48, 0.54), false)
+    _draw_button(_crouch_center, _stance_radius, "CROUCH", Color(0.28, 0.49, 0.55, 0.56), false)
+    _draw_button(_prone_center, _stance_radius, "PRONE", Color(0.28, 0.49, 0.55, 0.56), false)
     _draw_button(_sprint_center, _sprint_radius, "RUN", Color(0.5, 0.62, 0.4, 0.45), sprint_active)
     _draw_button(_fire_center, _fire_radius, "FIRE", Color(0.91, 0.3, 0.19, 0.64), fire_held)
     _draw_button(_jump_center, _jump_radius, "JUMP", Color(0.34, 0.61, 0.68, 0.5), _jump_feedback_time > 0.0)

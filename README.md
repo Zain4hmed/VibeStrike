@@ -1,6 +1,6 @@
 # VibeStrike
 
-A cooperative first-person zombie survival game built with Godot 4.8 and GDScript. **Warehouse** is the current playable map. Survive waves together, collect the Victory SMG, and share the health and ammo drops.
+A cooperative first-person zombie survival game built with Godot 4.8 and GDScript. **Halo Arena** is the current playable map. Survive waves together, collect the Victory SMG, and share the health and ammo drops.
 
 **[Play the Internet room](https://warehouse-production-e071aa8d.up.railway.app/?room=internet)** · [Open the lobby](https://warehouse-production-e071aa8d.up.railway.app/) · [Short host guide](docs/warehouse-rooms.md)
 
@@ -13,12 +13,31 @@ A cooperative first-person zombie survival game built with Godot 4.8 and GDScrip
 
 ## Game status
 
-Each dedicated server runs **one shared room for up to eight players**. The Wi-Fi and Internet rooms have separate players, zombies and wave counters. Everyone using the same endpoint joins the same match. The wave resets when the last player leaves. The village and team deathmatch code remain in the repository outside the current two-button lobby.
+**Local Offline Play** starts a solo Halo Arena match directly from the main menu. It uses the same pickups, supplies, controls and survival features as co-op. Solo waves start with two zombies, grow to six per wave and allow up to three alive at once. No game server is required. A Web browser still needs the exported game files to load.
+
+Each dedicated server runs **one shared room for up to eight players**. The Wi-Fi and Internet rooms have separate players, zombies and wave counters. Everyone using the same endpoint joins the same match. The wave resets when the last player leaves. The village and team deathmatch code remain in the repository outside the current lobby.
 
 - The server simulates movement, validates combat and assigns zombie targets. Nearby melee threats take priority and the swarm can redistribute when a player dies or leaves. Clients predict local movement and interpolate remote snapshots.
-- Start with the pistol. Look near the west warehouse entrance for the SMG. Each player can collect their own second weapon. Walk over health and ammo supplies between waves.
+- Start with the pistol. Look near the starting area at the west side of the arena for the SMG. Each player can collect their own second weapon. Walk over health and ammo supplies between waves.
 - Desktop controls include WASD, mouse look, left-click fire, Space to jump and Shift to sprint. Use **E** to pick up, **1 / 2** to switch and **R** to reload. Empty magazines reload automatically with reserve ammo.
-- On an Xbox-style controller use **X** to interact, **Y** to switch and **B** to reload. On touchscreens use the left stick to move and drag on the right to look.
+- On an Xbox-style controller use **X** to interact, **Y** to switch and **B** to reload. Press **C** or **Ctrl** to crouch, **Z** to toggle prone, and **C** while sprinting to slide. On a controller use right-stick click for crouch or slide and D-pad down for prone. Touchscreens have **CROUCH** and **PRONE** buttons. Hold RUN and tap CROUCH to slide.
+
+## Arena assets
+
+The playable arena uses the supplied Halo GLB, with textures resized to a maximum of 1024 pixels for Web performance. Collision and the single-layer ground navigation grid are baked separately. The legacy `warehouse` and `coop` map identifiers remain in networking for compatibility with existing launch commands. All clients and servers must use the matching `halo-movement-12` build.
+
+To regenerate the assets from the original GLB, install Pillow and run the following from the project root. Import the GLB in Godot before baking.
+
+~~~powershell
+python -m pip install Pillow
+python tools/prepare_halo_map.py 'C:\Users\zaina\Downloads\halo_3_map_-_retextured_and_remodelled_4k_pbr.glb' assets/maps/halo/arena.glb
+& $godot --headless --editor --import --path . --quit
+& $godot --headless --path . --script tools/bake_halo_collision.gd
+& $godot --headless --path . --script tools/bake_halo_ground.gd
+& $godot --headless --path . --script tests/halo_arena_test.gd
+~~~
+
+The navigation bake covers ground within the configured height range. Upper levels and overlapping walkable floors require a multi-layer navigation system. Check the original asset's licensing before publishing it.
 
 ## Local development
 
@@ -49,7 +68,7 @@ Import assets on first checkout and after asset updates. Wait for import to fini
 
 ### Run on one PC
 
-Solo testing uses the same dedicated server as Wi-Fi. **Terminal 1** runs the authority. Leave it open. The Wi-Fi server also listens on network interfaces, so restrict inbound access to trusted devices.
+Select **Local Offline Play** in the main menu for solo testing. The commands below start a multiplayer test on one PC. **Terminal 1** runs the authority. Leave it open. The Wi-Fi server also listens on network interfaces, so restrict inbound access to trusted devices.
 
 ```powershell
 & $godot --headless -- --server --map=coop --port=9081
@@ -191,7 +210,7 @@ Review the branch and staged files before committing. For gameplay work, stage t
 | --- | --- |
 | Room buttons, invite parsing, map selection and host constants | [main.gd](scripts/environment/main.gd) |
 | Dedicated startup, compatibility handshake, RPCs and player state | [network_manager.gd](scripts/network/network_manager.gd) |
-| Arena layout and zombie simulation | [warehouse.gd](scripts/environment/warehouse.gd) and [coop_swarm.gd](scripts/environment/coop_swarm.gd) |
+| Arena layout and zombie simulation | [halo_arena.gd](scripts/environment/halo_arena.gd) and [coop_swarm.gd](scripts/environment/coop_swarm.gd) |
 | Input and local prediction | [player_controller.gd](scripts/player/player_controller.gd) |
 | Weapon slots and interaction | [offline_slots.gd](scripts/environment/offline_slots.gd) |
 

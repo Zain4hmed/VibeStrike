@@ -1,10 +1,16 @@
 extends Node3D
+
+# Solo waves stay small even after many rounds.
+const SOLO_MAX_ALIVE := 3
+const SOLO_MAX_WAVE_SIZE := 6
+const SOLO_SPAWN_INTERVAL := 1.6
 const Survival = preload("res://scripts/ui/survival_style.gd")
 
 const Infected = preload("res://scripts/environment/infected.gd")
 var village
 var routes := preload("res://scripts/environment/village_routes.gd").new()
 var grid := AStarGrid2D.new()
+var halo_map: Node3D
 var supplies: Array[Node3D] = []
 var supplied_wave := 0
 var kills := 0
@@ -39,7 +45,12 @@ func _ready() -> void:
 	layer.add_child(ambience)
 	ambience.play()
 	layer.add_child(status)
-	status.position = Vector2(22, 20)
+	status.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	status.offset_left = -195
+	status.offset_right = 195
+	status.offset_top = 16
+	status.offset_bottom = 52
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.add_theme_stylebox_override("normal", Survival.panel(Survival.GOLD))
 	status.add_theme_color_override("font_color", Survival.GOLD)
 	status.add_theme_font_size_override("font_size", 17)
@@ -49,6 +60,8 @@ func _ready() -> void:
 		village.player = player
 		village.swarm = self
 	rebuild_grid()
+	if halo_map:
+		_drop_supplies()
 
 func rebuild_grid() -> void:
 	grid.clear()
@@ -56,7 +69,17 @@ func rebuild_grid() -> void:
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	grid.update()
 	# Expand arena cover by the capsule radius for clearance.
-	var arena = get_parent() if get_parent().name=="Warehouse" else player.get_parent().active_map
+	var arena = get_parent() if get_parent().has_method("get_navigation_height") else player.get_parent().active_map
+	if arena.has_method("get_navigation_height"):
+		halo_map = arena
+		grid.region = preload("res://scripts/environment/halo_ground.gd").REGION
+		grid.update()
+		for z in range(grid.region.position.y,grid.region.end.y):
+			for x in range(grid.region.position.x,grid.region.end.x):
+				var cell := Vector2i(x,z)
+				if not is_finite(halo_map.get_navigation_height(cell)):
+					grid.set_point_solid(cell)
+		return
 	for shape in arena.find_children("*", "CollisionShape3D", true, false):
 		if not shape.shape is BoxShape3D or shape.disabled:
 			continue
@@ -124,7 +147,10 @@ func _spawn() -> void:
 		var cell := Vector2i(point)
 		if not grid.is_in_boundsv(cell) or grid.is_point_solid(cell):
 			continue
-		var location := Vector3(point.x, 0.04, point.y)
+		var height := 0.04
+		if halo_map:
+			height = halo_map.get_navigation_height(cell) + 0.05
+		var location := Vector3(point.x, height, point.y)
 		if not spawn_clear(location) or enemies.any(func(n): return n.position.distance_to(location) < 1.6):
 			continue
 		var zombie := _enemy()
@@ -176,7 +202,10 @@ func _physics_process(delta: float) -> void:
 		if break_time > 0:
 			return
 		wave += 1
-		pending = 3 + wave * 2
+		pending = mini(1 + wave, SOLO_MAX_WAVE_SIZE)
+		if halo_map:
+			player.rifle.reserve = mini(240, player.rifle.reserve + 45)
+			player.rifle.ammo_changed.emit(player.rifle.ammo, player.rifle.reserve)
 		break_time = 6.0
 		next_spawn = 0
 	next_spawn -= delta
@@ -185,8 +214,8 @@ func _physics_process(delta: float) -> void:
 		last_display = display
 		var text := "WAVE %02d   /   %d LEFT     KILLS  %d" % [wave, alive + pending, kills]
 		status.text = text + ("    %d PTS" % display.w if village else "")
-	if next_spawn <= 0 and pending > 0 and alive < 12:
-		next_spawn = maxf(0.35, 1.1 - wave * 0.08)
+	if next_spawn <= 0 and pending > 0 and alive < SOLO_MAX_ALIVE:
+		next_spawn = SOLO_SPAWN_INTERVAL
 		_spawn()
 
 func _clear_supplies() -> void:
@@ -196,6 +225,9 @@ func _clear_supplies() -> void:
 
 func _drop_supplies() -> void:
 	_clear_supplies()
+	if halo_map:
+		_drop_halo_supplies()
+		return
 	# Use the same clearance grid as the swarm. Keep one pair inside and one outside.
 	for indoor in [true, false]:
 		if village and not indoor and not village.unlocked("Village Square"):
@@ -218,13 +250,33 @@ func _drop_supplies() -> void:
 				var point := Vector3(cell.x, 0.05, cell.y)
 				if supplies.any(func(other): return other.position.distance_to(point) < 4):
 					continue
-				var pack := Node3D.new()
-				pack.position = point
-				pack.set_meta("medical", medical)
-				add_child(pack)
-				supplies.append(pack)
-				_draw_pack(pack, medical)
+				_add_supply(point, medical)
 				break
+
+func _add_supply(point: Vector3, medical: bool) -> void:
+	var pack := Node3D.new()
+	pack.position = point
+	pack.set_meta("medical", medical)
+	add_child(pack)
+	supplies.append(pack)
+	_draw_pack(pack, medical)
+
+func _drop_halo_supplies() -> void:
+	var center: Vector3 = player.global_position
+	for medical in [true, false, true, false]:
+		for attempt in 100:
+			var offset := Vector2.RIGHT.rotated(randf()*TAU)*randf_range(5,22)
+			var cell := Vector2i(roundi(center.x+offset.x),roundi(center.z+offset.y))
+			if not grid.is_in_boundsv(cell) or grid.is_point_solid(cell):
+				continue
+			var height: float = halo_map.get_navigation_height(cell)
+			if absf(height-center.y)>2:
+				continue
+			var point := Vector3(cell.x,height+0.05,cell.y)
+			if supplies.any(func(other): return other.position.distance_to(point)<4):
+				continue
+			_add_supply(point,medical)
+			break
 
 func _draw_pack(pack: Node3D, medical: bool) -> void:
 	var accent := Color("#60ffad") if medical else Color("#ffbf47")
@@ -270,7 +322,7 @@ func _collect_supplies() -> void:
 				continue
 			player.set_authoritative_health(mini(100, player.health + 35))
 		else:
-			player.rifle.reserve += 60
+			player.rifle.reserve = mini(240, player.rifle.reserve + 60)
 			player.rifle.ammo_changed.emit(player.rifle.ammo, player.rifle.reserve)
 		supplies.erase(pack)
 		pack.queue_free()

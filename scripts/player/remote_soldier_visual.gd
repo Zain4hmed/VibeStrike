@@ -11,6 +11,9 @@ var _last_position := Vector3.ZERO
 var _last_height_delta := 0.0
 var _active_animation := ""
 var _death_animation_played := false
+var _pose_angle := 0.0
+var _pose_scale := 1.0
+var _pose_offset := Vector3.ZERO
 
 func configure(team: int) -> void:
 	_team = clampi(team, 0, 1)
@@ -31,6 +34,20 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not is_instance_valid(_parent_player):
 		return
+	# Match the replicated collision stance without changing the local viewmodel.
+	var posture: int = _parent_player.stance
+	var angle := PI * 0.5 if posture == 2 else 0.0
+	var scale_y := 0.64 if posture in [1,3] else 1.0
+	var offset := Vector3(0,0.32,0.7) if posture == 2 else Vector3.ZERO
+	_pose_angle = move_toward(_pose_angle, angle, delta * 7.0)
+	_pose_scale = move_toward(_pose_scale, scale_y, delta * 3.0)
+	_pose_offset = _pose_offset.move_toward(offset, delta * 4.0)
+	var pose_basis := Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, _pose_angle) * Basis.IDENTITY.scaled(Vector3(1,_pose_scale,1))
+	_model_root.transform = Transform3D(pose_basis, _pose_offset)
+	for patch in get_children():
+		if patch is MeshInstance3D and patch.name.begins_with("TeamShoulderPatch"):
+			patch.position.y = lerpf(1.39 * _pose_scale, 0.32, _pose_angle / (PI * 0.5))
+			patch.position.z = lerpf(0.0, -0.65, _pose_angle / (PI * 0.5))
 	if _parent_player.is_dead:
 		if not _death_animation_played:
 			_play_animation("death")

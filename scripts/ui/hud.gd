@@ -613,38 +613,76 @@ func show_death_notice() -> void:
         msg.text = "YOU ARE DOWN"
         timer = 9999.0
 
+func _survival_card(accent: Color) -> StyleBoxFlat:
+    var box := StyleBoxFlat.new()
+    box.bg_color = Color("#101b25e8")
+    box.border_color = accent
+    box.border_width_left = 3
+    box.border_width_bottom = 1
+    box.set_corner_radius_all(8)
+    box.content_margin_left = 14
+    box.content_margin_right = 14
+    box.content_margin_top = 4
+    box.content_margin_bottom = 4
+    return box
+
 func _style_survival(root:Control, player:Node) -> void:
-    hp.add_theme_stylebox_override("normal", Survival.panel(Survival.MINT))
-    hp.add_theme_color_override("font_color", Survival.MINT)
-    hp.size = Vector2(188,42)
-    ammo.offset_left = -212
-    ammo.offset_right = -24
-    ammo.offset_top = -92
-    ammo.offset_bottom = -24
-    ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    ammo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    ammo.add_theme_font_size_override("font_size",21)
-    ammo.add_theme_stylebox_override("normal", Survival.panel(Survival.GOLD))
+    var touch := DisplayServer.is_touchscreen_available() or OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.get_name() in ["Android","iOS"]
+    hp.set_anchors_preset(Control.PRESET_TOP_LEFT)
+    hp.offset_left = 16
+    hp.offset_right = 204
+    hp.offset_top = 16
+    hp.offset_bottom = 54
+    hp.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    hp.add_theme_font_size_override("font_size", 20)
+    hp.add_theme_stylebox_override("normal", _survival_card(Survival.MINT))
     var life := ProgressBar.new()
     root.add_child(life)
     life.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    life.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-    life.offset_left = 24
-    life.offset_right = 212
-    life.offset_top = -30
-    life.offset_bottom = -24
+    life.set_anchors_preset(Control.PRESET_TOP_LEFT)
+    life.offset_left = 20
+    life.offset_right = 200
+    life.offset_top = 57
+    life.offset_bottom = 63
     life.show_percentage = false
     var track := StyleBoxFlat.new()
-    track.bg_color = Survival.INK
-    life.add_theme_stylebox_override("background",track)
+    track.bg_color = Color("#172632")
+    track.set_corner_radius_all(3)
+    life.add_theme_stylebox_override("background", track)
     var fill := StyleBoxFlat.new()
-    life.add_theme_stylebox_override("fill",fill)
+    fill.set_corner_radius_all(3)
+    life.add_theme_stylebox_override("fill", fill)
     var refresh := func(value:int):
         life.value = value
         fill.bg_color = Color("#ff6860") if value <= 30 else Survival.MINT
         hp.add_theme_color_override("font_color",fill.bg_color)
     player.health_changed.connect(refresh)
     refresh.call(player.health)
+    ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    ammo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    ammo.add_theme_font_size_override("font_size", 22)
+    ammo.add_theme_color_override("font_color", Survival.GOLD)
+    ammo.add_theme_stylebox_override("normal", _survival_card(Survival.GOLD))
+    if touch:
+        ammo.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+        ammo.offset_left = -174
+        ammo.offset_right = -16
+        ammo.offset_top = 84
+        ammo.offset_bottom = 126
+    else:
+        ammo.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+        ammo.offset_left = -198
+        ammo.offset_right = -16
+        ammo.offset_top = -64
+        ammo.offset_bottom = -16
+    var posture: Label = _label(root,"STANDING",Vector2(-68, 58) if touch else Vector2(-68,-42),Vector2(136,26),Vector2(0.5,0.0) if touch else Vector2(0.5,1.0),13,Survival.MINT)
+    posture.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    posture.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    posture.add_theme_stylebox_override("normal",_survival_card(Survival.MINT))
+    var set_posture := func(value:int):
+        posture.text = ["STANDING","CROUCHED","PRONE","SLIDING"][clampi(value,0,3)]
+    player.stance_changed.connect(set_posture)
+    set_posture.call(player.stance)
     var panel := pause_root.get_parent() as PanelContainer
     panel.add_theme_stylebox_override("panel",Survival.panel(Survival.GOLD))
     pause_root.get_child(0).text = "SURVIVAL   /   PAUSED"

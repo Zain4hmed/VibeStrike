@@ -14,7 +14,7 @@ const HEADSHOT_DAMAGE := 50
 const FRIENDLY_FIRE_ENABLED := false
 const COOP := "coop"
 const NETWORK_PROTOCOL_VERSION := 8
-const NETWORK_BUILD_ID := "warehouse-rooms-10"
+const NETWORK_BUILD_ID := "halo-movement-12"
 const HANDSHAKE_TIMEOUT := 5.0
 const TRAINING_MAP_ID := "training_ground"
 @export_range(1.0, 10.0, 0.5) var respawn_delay_seconds := 3.0
@@ -189,7 +189,7 @@ func join_game(address: String, port: int = DEFAULT_PORT, coop := false) -> Erro
 		multiplayer.connected_to_server.connect(_on_connected_to_server)
 		multiplayer.connection_failed.connect(_on_connection_failed)
 		multiplayer.server_disconnected.connect(_on_server_disconnected)
-	_set_status("Joining Warehouse..." if coop else "Connecting to %s:%d..." % [clean_address,port])
+	_set_status("Joining Halo Arena..." if coop else "Connecting to %s:%d..." % [clean_address,port])
 	return OK
 
 func disconnect_from_game() -> void:
@@ -334,7 +334,12 @@ func get_spawn_position(peer_id: int) -> Vector3:
 			assigned_slot = start_slot + posmod(spawn_slots.size(), 4)
 		spawn_slots[peer_id] = assigned_slot
 	if selected_map == COOP:
-		return Vector3(-23,0.1,(int(spawn_slots[peer_id])-3.5)*1.6)
+		var positions := [
+			Vector3(-25,0.19,-6), Vector3(-23,0.19,-4),
+			Vector3(-25,0.19,0), Vector3(-23,0.19,0),
+			Vector3(-25,0.19,4), Vector3(-23,0.19,4),
+			Vector3(-25,0.19,6), Vector3(-23,0.19,8)]
+		return positions[int(spawn_slots[peer_id])]
 	return points[int(spawn_slots[peer_id])]
 
 @rpc("authority", "call_local", "reliable")
@@ -430,8 +435,10 @@ func _normalize_map_id(_map_id: String) -> String:
 func reject_client(reason: String) -> void:
 	_fail_connection(reason)
 
-func _on_client_input(peer_id: int, input_sequence: int, movement: Vector2, yaw: float, pitch: float, jumping: bool, sprinting: bool) -> void:
+func _on_client_input(peer_id: int, input_sequence: int, movement: Vector2, yaw: float, pitch: float, jumping: bool, sprinting: bool, stance_request: int) -> void:
 	if not multiplayer.is_server():
+		return
+	if stance_request < 0 or stance_request > 3:
 		return
 	if not peer_id in player_ids or input_sequence < 1 or not movement.is_finite() or not is_finite(yaw) or not is_finite(pitch):
 		return
@@ -441,7 +448,7 @@ func _on_client_input(peer_id: int, input_sequence: int, movement: Vector2, yaw:
 	movement = movement.limit_length(1.0)
 	yaw = wrapf(yaw, -PI, PI)
 	pitch = clampf(pitch, -1.48, 1.48)
-	get_tree().call_group("game_root", "set_peer_input", peer_id, movement, yaw, pitch, jumping, sprinting, input_sequence)
+	get_tree().call_group("game_root", "set_peer_input", peer_id, movement, yaw, pitch, jumping, sprinting, input_sequence, stance_request)
 
 func process_authoritative_fire(peer_id: int, requested_direction: Vector3 = Vector3.ZERO) -> void:
 	if not multiplayer.is_server() or not peer_id in player_ids or match_finished:
@@ -593,9 +600,9 @@ func _server_reload(peer_id: int) -> void:
 	_sync_ammo(peer_id, true)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func submit_movement(input_sequence: int, movement: Vector2, yaw: float, pitch: float, jumping: bool, sprinting: bool) -> void:
+func submit_movement(input_sequence: int, movement: Vector2, yaw: float, pitch: float, jumping: bool, sprinting: bool, stance_request: int) -> void:
 	if multiplayer.is_server():
-		_on_client_input(multiplayer.get_remote_sender_id(), input_sequence, movement, yaw, pitch, jumping, sprinting)
+		_on_client_input(multiplayer.get_remote_sender_id(), input_sequence, movement, yaw, pitch, jumping, sprinting, stance_request)
 
 @rpc("any_peer", "call_remote", "reliable")
 func request_fire(shot_direction: Vector3) -> void:
@@ -839,9 +846,9 @@ func shot_confirmed(target_id: int, hit_zone: String) -> void:
 	get_tree().call_group("hud", "show_server_confirmed_hit", target_id, hit_zone)
 
 @rpc("authority", "call_remote", "unreliable")
-func replicate_player_state(peer_id: int, position: Vector3, velocity: Vector3, yaw: float, pitch: float, input_ack: int, state_sequence: int) -> void:
+func replicate_player_state(peer_id: int, position: Vector3, velocity: Vector3, yaw: float, pitch: float, input_ack: int, state_sequence: int, stance: int, slide_remaining: float, slide_direction: Vector3, slide_latched: bool) -> void:
 	_snapshot_received_count += 1
-	get_tree().call_group("game_root", "set_peer_state", peer_id, position, velocity, yaw, pitch, input_ack, state_sequence)
+	get_tree().call_group("game_root", "set_peer_state", peer_id, position, velocity, yaw, pitch, input_ack, state_sequence, stance, slide_remaining, slide_direction, slide_latched)
 
 @rpc("any_peer", "call_remote", "reliable")
 func ping_request(nonce: int) -> void:

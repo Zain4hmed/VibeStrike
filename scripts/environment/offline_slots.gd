@@ -3,7 +3,7 @@ extends CanvasLayer
 const MODEL = preload("res://assets/victory/victory.glb")
 @onready var player: CharacterBody3D = get_parent()
 @onready var gun = player.get_node("Head/Camera3D/Rifle")
-const RACK := Vector3(-8.5,0.74,0)
+const RACK := Vector3(-23,0.83,8)
 var switch_button := Button.new()
 var waiting := false
 var pickup: Node3D
@@ -68,7 +68,7 @@ func _near() -> bool:
 	return is_instance_valid(pickup) and player.global_position.distance_to(pickup.global_position) < 2.4
 
 func _process(delta: float) -> void:
-	switch_button.visible = player.networked and (DisplayServer.is_touchscreen_available() or OS.has_feature("web_android") or OS.has_feature("web_ios")) and not player.is_dead and not player.gameplay_suspended and (smg!=null or _near())
+	switch_button.visible = player.local_control and (DisplayServer.is_touchscreen_available() or OS.has_feature("web_android") or OS.has_feature("web_ios")) and not player.is_dead and not player.gameplay_suspended and (smg!=null or _near())
 	switch_button.text = ("Swap to SMG" if slot==0 else "Swap to pistol") if smg else "Pick up SMG"
 	if not smg:
 		prompt.text = "[E / X]  Pick up Victory SMG" if _near() else ""

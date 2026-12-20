@@ -1,6 +1,6 @@
-# Warehouse rooms
+# Halo Arena rooms
 
-The only lobby choices are Local Wi-Fi and Internet. Every client in one room shares a server, eight player slots, a wave counter and an enemy roster. There are no private sessions. Keep Railway at one replica.
+The playable map is Halo Arena. The existing Railway service and `coop` map identifiers retain their original names. Local Offline Play starts a solo match without a dedicated server. Local Wi-Fi and Internet join the shared rooms. Every client in one room shares a server, eight player slots, a wave counter and an enemy roster. There are no private sessions. Keep Railway at one replica.
 
 - Wi-Fi invite: http://192.168.1.4:8081/?room=wifi
 - Internet invite: https://warehouse-production-e071aa8d.up.railway.app/?room=internet
@@ -17,7 +17,7 @@ From the project root in PowerShell, use two terminals. The Wi-Fi server stays i
 
 ## Build
 
-Export the Web preset to .godot/coop-web/index.html before starting the local HTTP service on a fresh checkout. For Railway, copy only tools/railway/Dockerfile, Caddyfile and run.sh into an empty staging directory and put that same Web export under web/ inside it. Deploy the staging directory to service warehouse, project warehouse-survival. The container supplies both HTTPS game content and the /coop WebSocket route behind Railway on port 8080. The Godot authority listens internally on 9082. Update the server and client together whenever changing the protocol.
+Export the Web preset to .godot/coop-web/index.html before starting the local HTTP service on a fresh checkout. For Railway, copy only tools/railway/Dockerfile, Caddyfile and run.sh into an empty staging directory and put that same Web export under web/ inside it. Deploy the staging directory to service warehouse, project warehouse-survival. The container supplies both HTTPS game content and the /coop WebSocket route behind Railway on port 8080. The Godot authority listens internally on 9082. Update the server and client together whenever changing the protocol or map build. The Halo build uses `halo-rooms-11`.
 
 ## Checks
 

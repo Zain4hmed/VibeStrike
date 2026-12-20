@@ -1,6 +1,6 @@
 extends "res://scripts/environment/offline_swarm.gd"
 
-# One warehouse per server. Only the authority runs pathfinding and combat.
+# One arena per server. Only the authority runs pathfinding and combat.
 var survivors := []
 var loot_viewers := []
 var loot_clock := 0.0
@@ -28,7 +28,12 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	layer.add_child(status)
-	status.position = Vector2(22,20)
+	status.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	status.offset_left = -195
+	status.offset_right = 195
+	status.offset_top = 16
+	status.offset_bottom = 52
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.add_theme_stylebox_override("normal",Survival.panel(Survival.GOLD))
 	status.add_theme_color_override("font_color",Survival.GOLD)
 	add_child(ambience)
@@ -264,7 +269,7 @@ func _supplies() -> void:
 		if loot_viewers.has(id): continue
 		var items := PackedVector3Array()
 		for pack in supplies:
-			items.append(Vector3(pack.position.x,1 if pack.get_meta("medical") else 0,pack.position.z))
+			items.append(Vector3(pack.position.x,pack.position.y+(100.0 if pack.get_meta("medical") else 0.0),pack.position.z))
 		show_supplies.rpc_id(id,items)
 		loot_viewers.append(id)
 
@@ -273,7 +278,8 @@ func show_supplies(items:PackedVector3Array) -> void:
 	_clear_supplies()
 	for item in items:
 		var pack := Node3D.new()
-		pack.position = Vector3(item.x,0.05,item.z)
+		var medical: bool = item.y > 50.0
+		pack.position = Vector3(item.x,item.y-(100.0 if medical else 0.0),item.z)
 		add_child(pack)
 		supplies.append(pack)
-		_draw_pack(pack,item.y>0)
+		_draw_pack(pack,medical)

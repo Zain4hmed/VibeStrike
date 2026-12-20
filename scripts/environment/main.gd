@@ -40,7 +40,7 @@ func _ready() -> void:
         var invite = JavaScriptBridge.eval("new URLSearchParams(location.search).get('room') || new URLSearchParams(location.search).get('mode')")
         if invite in ["wifi","internet","coop"]:
             # WebGL startup can stall the browser before the socket is polled.
-            status_label.text = "Preparing Warehouse..."
+            status_label.text = "Preparing Halo Arena..."
             for frame in 4:
                 await get_tree().process_frame
             if not NetworkManager.networked:
@@ -105,14 +105,14 @@ const WIFI_HOST := "192.168.1.4"
 func _lobby_view() -> void:
     lobby_camera = Camera3D.new()
     active_map.add_child(lobby_camera)
-    lobby_camera.position = Vector3(-8.6,2.3,8.0)
-    lobby_camera.look_at(Vector3(3,1.55,-6))
+    lobby_camera.position = Vector3(-28,2.0,6.0)
+    lobby_camera.look_at(Vector3(-10,1.7,0))
     lobby_camera.current = true
 
 func _build_menu() -> void:
     _lobby_view()
     offline_map.add_item("Village")
-    offline_map.add_item("Warehouse")
+    offline_map.add_item("Halo Arena")
     offline_map.hide()
     menu_layer = CanvasLayer.new()
     menu_layer.layer = 20
@@ -134,7 +134,15 @@ func _build_menu() -> void:
     column.add_theme_constant_override("separation",12)
     menu_panel.add_child(column)
     _caption(column,"ZOMBIE SURVIVAL     /     CO-OP",14,Survival.GOLD)
-    _caption(column,"WAREHOUSE",40,Color.WHITE)
+    _caption(column,"HALO ARENA",40,Color.WHITE)
+    var solo := Button.new()
+    solo.text = "Local Offline Play"
+    solo.custom_minimum_size = Vector2(310,54)
+    solo.add_theme_font_size_override("font_size",19)
+    Survival.button(solo)
+    solo.pressed.connect(_play_solo)
+    column.add_child(solo)
+    rooms.append(solo)
     for key in ["wifi","internet"]:
         var button := Button.new()
         button.text = "Local Wi-Fi" if key=="wifi" else "Internet"
@@ -144,7 +152,7 @@ func _build_menu() -> void:
         button.pressed.connect(_join_room.bind(key))
         column.add_child(button)
         rooms.append(button)
-    status_label = _caption(column,"Choose a room   /   Up to 8 players",14,Color("#bed1cf"))
+    status_label = _caption(column,"Solo or co-op   /   Up to 8 online",14,Color("#bed1cf"))
     status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     rooms[0].grab_focus()
 
@@ -158,7 +166,7 @@ func _caption(column:Control, title:String, size:int, color:Color) -> Label:
     return label
 
 func _join_room(key:String) -> void:
-    if NetworkManager.networked: return
+    if NetworkManager.networked or not players.is_empty(): return
     var browser := is_web_export and ClassDB.class_exists("JavaScriptBridge")
     var secure := browser and bool(JavaScriptBridge.eval("location.protocol === 'https:'"))
     var host := WIFI_HOST
@@ -179,14 +187,22 @@ func _join_room(key:String) -> void:
     NetworkManager.room = key
     NetworkManager.join_game(host,port,true)
 
+func _play_solo() -> void:
+    if NetworkManager.networked or not players.is_empty():
+        return
+    offline_map.select(1)
+    _play_offline()
+
 func _play_offline() -> void:
     NetworkManager.disconnect_from_game()
     _clear_game_huds()
     var village := offline_map.selected == 0
     if not set_active_map("forgotten" if village else "warehouse"):
         return
-    spawn_network_player(1, Vector3(0,0.1,28) if village else Vector3(-23, 0.1, 0), false, 0)
-    players[1].add_child(preload("res://scripts/environment/offline_slots.gd").new())
+    spawn_network_player(1, Vector3(0,0.1,28) if village else Vector3(-23, 0.19, 0), false, 0)
+    var slots = preload("res://scripts/environment/offline_slots.gd").new()
+    slots.name = "Loadout"
+    players[1].add_child(slots)
     players[1].add_child(preload("res://scripts/environment/offline_swarm.gd").new())
     _hide_menu()
 
@@ -253,8 +269,8 @@ func set_active_map(_map_id: String) -> bool:
         active_map_id = _map_id
         return true
     if _map_id in ["warehouse","coop"]:
-        active_map = preload("res://scripts/environment/warehouse.gd").new()
-        active_map.name = "Warehouse"
+        active_map = preload("res://scripts/environment/halo_arena.gd").new()
+        active_map.name = "HaloArena"
         map_container.add_child(active_map)
         for light in active_map.find_children("*","DirectionalLight3D",true,false):
             light.shadow_enabled = false
@@ -372,11 +388,11 @@ func clear_network_players() -> void:
     for peer_id in players.keys():
         remove_network_player(peer_id)
 
-func set_peer_input(peer_id: int, movement: Vector2, yaw: float, pitch: float, jumping: bool, sprinting: bool, input_sequence: int) -> void:
+func set_peer_input(peer_id: int, movement: Vector2, yaw: float, pitch: float, jumping: bool, sprinting: bool, input_sequence: int, stance_request: int) -> void:
     if players.has(peer_id) and is_instance_valid(players[peer_id]):
-        players[peer_id].set_server_input(movement, yaw, pitch, jumping, sprinting, input_sequence)
+        players[peer_id].set_server_input(movement, yaw, pitch, jumping, sprinting, input_sequence, stance_request)
 
-func set_peer_state(peer_id: int, position: Vector3, velocity: Vector3, yaw: float, pitch: float, input_ack: int, state_sequence: int) -> void:
+func set_peer_state(peer_id: int, position: Vector3, velocity: Vector3, yaw: float, pitch: float, input_ack: int, state_sequence: int, stance: int, slide_remaining: float, slide_direction: Vector3, slide_latched: bool) -> void:
     if players.has(peer_id) and is_instance_valid(players[peer_id]):
-        players[peer_id].receive_authoritative_state(position, velocity, yaw, pitch, input_ack, state_sequence)
+        players[peer_id].receive_authoritative_state(position, velocity, yaw, pitch, input_ack, state_sequence, stance, slide_remaining, slide_direction, slide_latched)
 

@@ -2,6 +2,27 @@ extends CharacterBody3D
 
 signal health_changed(value: int)
 signal died
+signal stance_changed(stance: int)
+
+enum Stance { STAND, CROUCH, PRONE, SLIDE }
+const STAND_HEIGHT := 1.8
+const CROUCH_HEIGHT := 1.15
+const PRONE_HEIGHT := 0.8
+const STEP_HEIGHT := 0.55
+const SLIDE_DURATION := 0.85
+var stance := Stance.STAND
+var network_stance := Stance.STAND
+var _requested_stance := Stance.STAND
+var _slide_request_left := 0.0
+var _slide_remaining := 0.0
+var _slide_direction := Vector3.ZERO
+var _slide_latched := false
+var _crouch_pressed := false
+var _prone_pressed := false
+var _view_height := 1.55
+var _last_sent_stance := -1
+var _body_capsule: CapsuleShape3D
+var _body_hit_capsule: CapsuleShape3D
 @export_range(0.0005, 0.01, 0.0001) var mouse_sensitivity: float = 0.0022
 @export_range(60.0, 89.0, 1.0) var max_look_angle_degrees: float = 85.0
 @export_range(0.5, 5.0, 0.1) var controller_look_sensitivity := 2.4
@@ -79,6 +100,12 @@ func configure_network(peer_id: int, use_network: bool, team: int = 0) -> void:
 	team_id = clampi(team, 0, 1)
 
 func _ready() -> void:
+	_body_capsule = $CollisionShape3D.shape.duplicate() as CapsuleShape3D
+	$CollisionShape3D.shape = _body_capsule
+	_body_hit_capsule = $BodyHitbox/CollisionShape3D.shape.duplicate() as CapsuleShape3D
+	$BodyHitbox/CollisionShape3D.shape = _body_hit_capsule
+	floor_snap_length = 0.55
+	floor_max_angle = deg_to_rad(48.0)
 	_camera_pivot_base_position = camera_pivot.position
 	local_control = not networked or peer_identifier == multiplayer.get_unique_id()
 	if local_control:
@@ -94,6 +121,8 @@ func _ready() -> void:
 			mobile_controls = mobile_layer.get_node("Controls")
 			mobile_controls.look_dragged.connect(_on_mobile_look)
 			mobile_controls.jump_requested.connect(_on_mobile_jump)
+			mobile_controls.crouch_requested.connect(func(): _crouch_pressed = true)
+			mobile_controls.prone_requested.connect(func(): _prone_pressed = true)
 			mobile_controls.reload_requested.connect(_on_mobile_reload)
 			mobile_controls.fullscreen_requested.connect(func(): get_tree().call_group("game_root", "toggle_fullscreen"))
 			mobile_controls.pause_requested.connect(toggle_pause)
@@ -177,6 +206,11 @@ func _input(event: InputEvent) -> void:
 	if not local_control:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if not gameplay_suspended and not is_dead:
+			if event.keycode in [KEY_C, KEY_CTRL]:
+				_crouch_pressed = true
+			elif event.keycode == KEY_Z:
+				_prone_pressed = true
 		if event.keycode == KEY_E and not gameplay_suspended and not is_dead:
 			NetworkManager.request_nearest_pickup_for_local()
 			get_viewport().set_input_as_handled()
@@ -189,6 +223,11 @@ func _input(event: InputEvent) -> void:
 			get_tree().call_group("game_root", "toggle_fullscreen")
 			get_viewport().set_input_as_handled()
 			return
+	if event is InputEventJoypadButton and event.pressed and not gameplay_suspended and not is_dead:
+		if event.button_index == JOY_BUTTON_RIGHT_STICK:
+			_crouch_pressed = true
+		elif event.button_index == JOY_BUTTON_DPAD_DOWN:
+			_prone_pressed = true
 	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_X and not gameplay_suspended and not is_dead:
 		NetworkManager.request_nearest_pickup_for_local()
 		get_viewport().set_input_as_handled()
@@ -223,6 +262,7 @@ func _physics_process(delta: float) -> void:
 	var sprinting := false
 	var yaw := rotation.y
 	var wanted_pitch := pitch
+	var stance_request: int = network_stance
 	if local_control:
 		movement = Input.get_vector("move_left", "move_right", "move_forward", "move_backward", controller_stick_deadzone)
 		if mobile_controls != null:
@@ -235,8 +275,10 @@ func _physics_process(delta: float) -> void:
 		sprinting = not gameplay_suspended and not is_dead and (Input.is_action_pressed("sprint") or (mobile_controls != null and mobile_controls.sprint_held and movement.length_squared() > 0.01))
 		yaw = rotation.y
 		wanted_pitch = pitch
+		_update_stance_request(delta, sprinting, jumping)
+		stance_request = _requested_stance
 		if networked and not multiplayer.is_server():
-			_send_movement_command(movement, yaw, wanted_pitch, jumping, sprinting, delta)
+			_send_movement_command(movement, yaw, wanted_pitch, jumping, sprinting, delta, stance_request)
 		if not gameplay_suspended and not is_dead and Input.is_action_just_pressed("reload"):
 			_request_reload()
 		var mouse_fire := mobile_controls == null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
@@ -270,42 +312,154 @@ func _physics_process(delta: float) -> void:
 	if is_dead:
 		velocity = Vector3.ZERO
 		return
-	_simulate_movement(movement, yaw, wanted_pitch, jumping, sprinting, delta)
+	_simulate_movement(movement, yaw, wanted_pitch, jumping, sprinting, delta, stance_request)
 
 	if networked and multiplayer.is_server():
 		snapshot_clock += delta
 		if snapshot_clock >= SNAPSHOT_INTERVAL:
 			snapshot_clock = 0.0
 			var now := Time.get_ticks_msec() / 1000.0
-			var changed := global_position.distance_squared_to(_last_snapshot_position) > 0.0004 or velocity.distance_squared_to(_last_snapshot_velocity) > 0.01 or absf(wrapf(rotation.y - _last_snapshot_yaw, -PI, PI)) > 0.002 or absf(pitch - _last_snapshot_pitch) > 0.002 or network_input_sequence != _last_snapshot_input_ack
+			var changed := global_position.distance_squared_to(_last_snapshot_position) > 0.0004 or velocity.distance_squared_to(_last_snapshot_velocity) > 0.01 or absf(wrapf(rotation.y - _last_snapshot_yaw, -PI, PI)) > 0.002 or absf(pitch - _last_snapshot_pitch) > 0.002 or network_input_sequence != _last_snapshot_input_ack or stance != _last_sent_stance
 			if changed or now - _last_snapshot_time >= 0.5:
 				_snapshot_sequence += 1
-				NetworkManager.replicate_player_state.rpc(peer_identifier, global_position, velocity, rotation.y, pitch, network_input_sequence, _snapshot_sequence)
+				var transport := multiplayer.multiplayer_peer as WebSocketMultiplayerPeer
+				if transport:
+					for recipient in multiplayer.get_peers():
+						var socket := transport.get_peer(recipient)
+						if socket and socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+							NetworkManager.replicate_player_state.rpc_id(recipient, peer_identifier, global_position, velocity, rotation.y, pitch, network_input_sequence, _snapshot_sequence, stance, _slide_remaining, _slide_direction, _slide_latched)
 				NetworkManager.note_snapshot_sent()
 				_last_snapshot_position = global_position
 				_last_snapshot_velocity = velocity
 				_last_snapshot_yaw = rotation.y
 				_last_snapshot_pitch = pitch
 				_last_snapshot_input_ack = network_input_sequence
+				_last_sent_stance = stance
 				_last_snapshot_time = now
 
-func _simulate_movement(movement: Vector2, yaw: float, wanted_pitch: float, jumping: bool, sprinting: bool, delta: float) -> void:
+func _update_stance_request(delta: float, sprinting: bool, jumping: bool) -> void:
+	if gameplay_suspended or is_dead:
+		_crouch_pressed = false
+		_prone_pressed = false
+		return
+	_slide_request_left = maxf(0.0, _slide_request_left - delta)
+	if _requested_stance == Stance.SLIDE and _slide_request_left <= 0.0:
+		_requested_stance = Stance.STAND
+	if _prone_pressed:
+		_requested_stance = Stance.STAND if _requested_stance == Stance.PRONE else Stance.PRONE
+	elif _crouch_pressed:
+		var horizontal_speed := Vector2(velocity.x, velocity.z).length()
+		if sprinting and stance == Stance.STAND and is_on_floor() and horizontal_speed >= WALK_SPEED:
+			_requested_stance = Stance.SLIDE
+			_slide_request_left = SLIDE_DURATION
+		else:
+			_requested_stance = Stance.STAND if _requested_stance == Stance.CROUCH else Stance.CROUCH
+	if jumping and _requested_stance != Stance.STAND:
+		_requested_stance = Stance.STAND
+	_crouch_pressed = false
+	_prone_pressed = false
+
+func _stance_height(value: int) -> float:
+	if value == Stance.PRONE:
+		return PRONE_HEIGHT
+	if value in [Stance.CROUCH, Stance.SLIDE]:
+		return CROUCH_HEIGHT
+	return STAND_HEIGHT
+
+func _can_fit_height(height: float) -> bool:
+	if not is_inside_tree():
+		return false
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.375
+	capsule.height = height - 0.025
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = capsule
+	query.transform = Transform3D(global_basis.orthonormalized(), global_position + Vector3.UP * (height * 0.5 + 0.01))
+	query.collision_mask = collision_mask
+	query.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+
+func _apply_stance(value: int, force := false) -> void:
+	if value == stance:
+		return
+	var height := _stance_height(value)
+	if not force and height > _stance_height(stance) and not _can_fit_height(height):
+		return
+	stance = value
+	_body_capsule.height = height
+	$CollisionShape3D.position.y = height * 0.5
+	var ratio := height / STAND_HEIGHT
+	_body_hit_capsule.height = maxf(0.64, 1.25 * ratio)
+	$BodyHitbox/CollisionShape3D.position.y = ratio
+	$HeadHitbox/CollisionShape3D.position.y = 1.75 * ratio
+	stance_changed.emit(stance)
+
+func _update_simulated_stance(request: int, delta: float) -> void:
+	if request != Stance.SLIDE:
+		_slide_latched = false
+	if request == Stance.SLIDE and not _slide_latched:
+		_slide_latched = true
+		var horizontal := Vector3(velocity.x, 0.0, velocity.z)
+		if stance == Stance.STAND and is_on_floor() and horizontal.length() >= WALK_SPEED:
+			_slide_remaining = SLIDE_DURATION
+			_slide_direction = horizontal.normalized()
+			_apply_stance(Stance.SLIDE)
+	if stance == Stance.SLIDE:
+		_slide_remaining = maxf(0.0, _slide_remaining - delta)
+		if _slide_remaining > 0.0 and request == Stance.SLIDE and is_on_floor():
+			return
+		_apply_stance(Stance.CROUCH)
+		_slide_remaining = 0.0
+	var target := Stance.CROUCH if request == Stance.SLIDE else request
+	_apply_stance(target)
+
+func _move_with_steps(delta: float) -> void:
+	# Step only from the ground, with room above and a walkable landing.
+	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
+	var wall := KinematicCollision3D.new()
+	if is_on_floor() and velocity.y <= 0.0 and motion.length_squared() > 0.000001 and test_move(global_transform, motion, wall):
+		if wall.get_normal().dot(Vector3.UP) < cos(floor_max_angle):
+			var up := Vector3.UP * STEP_HEIGHT
+			var raised := global_transform.translated(up)
+			if not test_move(global_transform, up) and not test_move(raised, motion):
+				# Probe beyond the capsule's rounded edge to find the tread.
+				# Commit only the requested horizontal movement.
+				var probe := motion.normalized() * maxf(motion.length(), _body_capsule.radius * 1.15)
+				var landing := KinematicCollision3D.new()
+				if not test_move(raised, probe) and test_move(raised.translated(probe), Vector3.DOWN * (STEP_HEIGHT + 0.08), landing):
+					var rise := STEP_HEIGHT + landing.get_travel().y
+					if rise > 0.03 and landing.get_normal().dot(Vector3.UP) >= cos(floor_max_angle):
+						global_position = raised.origin + motion + Vector3.UP * landing.get_travel().y
+						velocity.y = 0.0
+						return
+	move_and_slide()
+
+func _simulate_movement(movement: Vector2, yaw: float, wanted_pitch: float, jumping: bool, sprinting: bool, delta: float, stance_request: int) -> void:
+	_update_simulated_stance(stance_request, delta)
 	rotation.y = yaw
 	pitch = wanted_pitch
 	camera_pivot.rotation.x = pitch
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
-	elif jumping:
+	elif jumping and stance == Stance.STAND:
 		velocity.y = 8.0
 	var direction := _movement_to_world(movement)
 	var speed := SPRINT_SPEED if sprinting else WALK_SPEED
+	if stance == Stance.CROUCH:
+		speed = WALK_SPEED * 0.48
+	elif stance == Stance.PRONE:
+		speed = WALK_SPEED * 0.23
 	var horizontal_velocity := Vector2(velocity.x, velocity.z)
 	var target_horizontal_velocity := Vector2(direction.x, direction.z) * speed
 	var smoothing_rate := movement_deceleration if direction.length_squared() < 0.0001 else movement_acceleration
 	horizontal_velocity = horizontal_velocity.move_toward(target_horizontal_velocity, smoothing_rate * delta)
 	velocity.x = horizontal_velocity.x
 	velocity.z = horizontal_velocity.y
-	move_and_slide()
+	if stance == Stance.SLIDE:
+		var slide_speed := lerpf(4.0, 12.0, clampf(_slide_remaining / SLIDE_DURATION, 0.0, 1.0))
+		velocity.x = _slide_direction.x * slide_speed
+		velocity.z = _slide_direction.z * slide_speed
+	_move_with_steps(delta)
 
 func _configure_controller_input_map() -> void:
 	var action_names := ["move_left", "move_right", "move_forward", "move_backward", "look_left", "look_right", "look_up", "look_down", "fire", "aim_down_sights", "jump", "reload", "sprint", "pause", "menu_up", "menu_down", "menu_left", "menu_right", "menu_accept", "menu_back"]
@@ -438,7 +592,8 @@ func _request_reload() -> void:
 	else:
 		rifle.reload()
 
-func set_server_input(movement: Vector2, yaw: float, wanted_pitch: float, jumping: bool, sprinting: bool, input_sequence: int) -> void:
+func set_server_input(movement: Vector2, yaw: float, wanted_pitch: float, jumping: bool, sprinting: bool, input_sequence: int, stance_request: int) -> void:
+	network_stance = clampi(stance_request, Stance.STAND, Stance.SLIDE)
 	network_movement = movement.limit_length(1.0)
 	network_yaw = yaw
 	network_pitch = wanted_pitch
@@ -447,17 +602,17 @@ func set_server_input(movement: Vector2, yaw: float, wanted_pitch: float, jumpin
 	network_sprint = sprinting
 	network_input_sequence = input_sequence
 
-func _send_movement_command(movement: Vector2, yaw: float, wanted_pitch: float, jumping: bool, sprinting: bool, delta: float) -> void:
+func _send_movement_command(movement: Vector2, yaw: float, wanted_pitch: float, jumping: bool, sprinting: bool, delta: float, stance_request: int) -> void:
 	var sequence := _next_input_sequence
 	_next_input_sequence += 1
-	_pending_inputs.append({"sequence": sequence, "movement": movement, "yaw": yaw, "pitch": wanted_pitch, "jumping": jumping, "sprinting": sprinting, "delta": delta})
+	_pending_inputs.append({"sequence": sequence, "movement": movement, "yaw": yaw, "pitch": wanted_pitch, "jumping": jumping, "sprinting": sprinting, "stance": stance_request, "delta": delta})
 	if _pending_inputs.size() > MAX_PENDING_INPUTS:
 		_pending_inputs.pop_front()
 		_prediction_overflow_count += 1
-	NetworkManager.submit_movement.rpc_id(1, sequence, movement, yaw, wanted_pitch, jumping, sprinting)
+	NetworkManager.submit_movement.rpc_id(1, sequence, movement, yaw, wanted_pitch, jumping, sprinting, stance_request)
 	NetworkManager.note_movement_sent()
 
-func receive_authoritative_state(position: Vector3, authoritative_velocity: Vector3, yaw: float, wanted_pitch: float, input_ack: int, state_sequence: int) -> void:
+func receive_authoritative_state(position: Vector3, authoritative_velocity: Vector3, yaw: float, wanted_pitch: float, input_ack: int, state_sequence: int, authoritative_stance: int, slide_remaining: float, slide_direction: Vector3, slide_latched: bool) -> void:
 	if state_sequence <= _last_received_sequence:
 		return
 	_last_received_sequence = state_sequence
@@ -467,8 +622,9 @@ func receive_authoritative_state(position: Vector3, authoritative_velocity: Vect
 	_latest_authoritative_position = position
 	_latest_authoritative_velocity = authoritative_velocity
 	if local_control:
-		_pending_authoritative_state = {"position": position, "velocity": authoritative_velocity, "yaw": yaw, "pitch": wanted_pitch, "ack": input_ack}
+		_pending_authoritative_state = {"position": position, "velocity": authoritative_velocity, "yaw": yaw, "pitch": wanted_pitch, "ack": input_ack, "stance": authoritative_stance, "slide_remaining": slide_remaining, "slide_direction": slide_direction, "slide_latched": slide_latched}
 		return
+	_apply_stance(authoritative_stance, true)
 	var now := Time.get_ticks_usec() / 1000000.0
 	if not _remote_snapshots.is_empty() and position.distance_to(_remote_snapshots.back().position) > 8.0:
 		_remote_snapshots.clear()
@@ -479,6 +635,10 @@ func receive_authoritative_state(position: Vector3, authoritative_velocity: Vect
 		_remote_snapshots.pop_front()
 
 func _process(delta: float) -> void:
+	if local_control:
+		var desired_height := 1.55 * _stance_height(stance) / STAND_HEIGHT
+		_view_height = move_toward(_view_height, desired_height, delta * 5.0)
+		camera_pivot.position = _camera_pivot_base_position + Vector3.UP * (_view_height - 1.55)
 	if local_control and not gameplay_suspended and not is_dead:
 		_update_controller_look(delta)
 		rifle.set_aiming(Input.is_action_pressed("aim_down_sights"))
@@ -491,7 +651,7 @@ func _process(delta: float) -> void:
 	if networked and not multiplayer.is_server():
 		if local_control:
 			_visual_reconciliation_offset *= exp(-delta * 14.0)
-			camera_pivot.position = _camera_pivot_base_position + global_basis.inverse() * _visual_reconciliation_offset
+			camera_pivot.position = _camera_pivot_base_position + Vector3.UP * (_view_height - 1.55) + global_basis.inverse() * _visual_reconciliation_offset
 			return
 		if _remote_snapshots.size() < 2:
 			return
@@ -527,6 +687,10 @@ func _reconcile_pending_authoritative_state() -> void:
 	var teleport := authoritative_position.distance_to(global_position) > 8.0
 	global_position = authoritative_position
 	velocity = authoritative_velocity
+	_apply_stance(int(state.stance), true)
+	_slide_remaining = float(state.slide_remaining)
+	_slide_direction = state.slide_direction
+	_slide_latched = bool(state.slide_latched)
 	if teleport:
 		_pending_inputs.clear()
 		_visual_reconciliation_offset = Vector3.ZERO
@@ -545,7 +709,7 @@ func _reconcile_pending_authoritative_state() -> void:
 	for i in first_unacknowledged:
 		_pending_inputs.pop_front()
 	for input_frame in _pending_inputs:
-		_simulate_movement(input_frame.movement, input_frame.yaw, input_frame.pitch, input_frame.jumping, input_frame.sprinting, input_frame.delta)
+		_simulate_movement(input_frame.movement, input_frame.yaw, input_frame.pitch, input_frame.jumping, input_frame.sprinting, input_frame.delta, input_frame.stance)
 	rotation.y = local_yaw
 	pitch = local_pitch
 	camera_pivot.rotation.x = pitch
@@ -604,6 +768,11 @@ func respawn_at(spawn_position: Vector3, magazine: int, reserve: int) -> void:
 	health = 100
 	is_dead = false
 	gameplay_suspended = false
+	_requested_stance = Stance.STAND
+	network_stance = Stance.STAND
+	_slide_remaining = 0.0
+	_slide_latched = false
+	_apply_stance(Stance.STAND, true)
 	_body_hitbox_enabled(true)
 	rotation.y = atan2(-spawn_position.x, -spawn_position.z)
 	pitch = 0.0
