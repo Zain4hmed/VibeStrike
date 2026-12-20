@@ -1,0 +1,4 @@
+All firearm gunshot and mechanical foley WAV/OGG files in this audio pack originate from
+buddingmonkey/FreeFirearmsSFXLibrary (CC0-1.0 Universal Public Domain Dedication).
+No synthetic gunshots are included.
+See AUDIO_PROVENANCE.csv for exact per-clip origin and weapon matching notes.

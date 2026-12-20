@@ -1,0 +1,9 @@
+OpenFPS pistol viewmodel and embedded animations
+
+Asset: openfps_pistol.glb and the five accompanying audio samples in this folder tree.
+Source: OpenFPS Godot project supplied by the user (C:\Users\zaina\Downloads\OpenFPS).
+Project credit: Imran Yousif, OpenFPS.
+Asset license stated by the OpenFPS README: Creative Commons Attribution 4.0 International (CC BY 4.0).
+License: https://creativecommons.org/licenses/by/4.0/
+
+The Arena integration uses the original model and embedded animation clips, with its animation events driven by the existing Arena weapon controller.

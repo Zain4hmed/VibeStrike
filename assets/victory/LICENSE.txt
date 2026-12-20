@@ -1,0 +1,29 @@
+Victory SMG 3D Model Pack — License
+Copyright (c) CuiGames (@GodTrigger0)
+
+1. Grant of License (Free Use)
+   You are granted a free, non-exclusive, worldwide, perpetual license to use,
+   integrate, and modify the Victory SMG 3D models and textures in personal
+   and commercial projects, including video games, prototypes, renders,
+   videos, and interactive demos.
+
+2. Attribution
+   Credit to "CuiGames / @GodTrigger0" is appreciated (not required for
+   compiled games, appreciated in credits or project descriptions).
+
+3. Restrictions
+   You may NOT resell, redistribute, re-upload, or sublicense the raw or
+   modified asset files (.blend, .glb, .fbx, textures, or repackaged archives)
+   as standalone assets, asset-store listings, or free model pack mirrors.
+   Distribution is permitted only when embedded or compiled inside a finished
+   or playable game, video, or interactive application.
+
+4. Original Fictional Design
+   This asset is an original fictional design created for games and real-time
+   media. It is not affiliated with, sponsored by, or endorsed by any real
+   firearm manufacturer.
+
+5. Disclaimer
+   This asset pack is provided "as is", without warranty of any kind, express
+   or implied. The author is not liable for any claim, damages, or other
+   liability arising from its use.

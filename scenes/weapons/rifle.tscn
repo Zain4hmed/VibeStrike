@@ -1,4 +1,57 @@
-[gd_scene load_steps=2 format=3]
-[ext_resource type="Script" path="res://scripts/weapons/rifle.gd" id="1"]
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/weapons/rifle.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://scenes/weapons/openfps_pistol.tscn" id="2_model"]
+[ext_resource type="AudioStream" path="res://assets/weapons/audio/openfps/9mm Single Isolated.wav" id="3_fire"]
+[ext_resource type="AudioStream" path="res://assets/weapons/audio/openfps/9mm Pistol Reload 1.wav" id="4_reload"]
+[ext_resource type="AudioStream" path="res://assets/weapons/audio/openfps/9mm Pistol Rack Full.wav" id="5_bolt"]
+[ext_resource type="AudioStream" path="res://assets/weapons/audio/openfps/9mm Pistol Dry Fire.wav" id="6_empty"]
+[ext_resource type="AudioStream" path="res://assets/weapons/audio/openfps/9mm Pistol Reload 2.wav" id="7_insert"]
+
 [node name="Rifle" type="Node3D"]
-script=ExtResource("1")
+script = ExtResource("1_script")
+
+[node name="WeaponPivot" type="Node3D" parent="."]
+
+[node name="PistolViewmodel" parent="WeaponPivot" instance=ExtResource("2_model")]
+position = Vector3(0, 0.11, 0)
+scale = Vector3(-0.1, 0.1, -0.1)
+
+[node name="Muzzle" type="Marker3D" parent="WeaponPivot"]
+position = Vector3(0.018, 0.105, -0.31)
+
+[node name="EjectionPort" type="Marker3D" parent="WeaponPivot"]
+position = Vector3(0.045, 0.095, -0.12)
+
+[node name="FireAudio" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("3_fire")
+volume_db = -2.5
+max_distance = 55.0
+unit_size = 8.0
+
+[node name="ReloadAudio" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("4_reload")
+volume_db = -3.0
+max_distance = 35.0
+unit_size = 6.0
+
+[node name="BoltAudio" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("5_bolt")
+volume_db = -4.0
+max_distance = 30.0
+unit_size = 5.0
+
+[node name="InsertAudio" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("7_insert")
+volume_db = -4.0
+max_distance = 30.0
+unit_size = 5.0
+
+[node name="EmptyAudio" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("6_empty")
+volume_db = -5.0
+max_distance = 25.0
+unit_size = 4.0
+
+
+

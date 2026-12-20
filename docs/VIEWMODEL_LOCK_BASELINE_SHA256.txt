@@ -1,0 +1,101 @@
+# First-person weapon viewmodel lock baseline
+
+Visual baseline: user-approved in-game screenshot supplied in the 2026-12-20 conversation. Keep weapon model, arms, gloves, grip, scale, composition, perspective, animation and recoil unchanged.
+
+SHA-256 checksums for protected presentation scenes, scripts, player camera/controller context, and all files under assets/weapons:
+E84588BC054563F6A6FED3E854FD72A8B45F957FF39477F0052E2376AC769DB7  .\assets\weapons\audio\empty\ak_dry_fire.ogg
+53CB021B168410E6480067F4674A4F7C05DAE14E1721DF84AAB7AF1778478A04  .\assets\weapons\audio\empty\ak_dry_fire.ogg.import
+1041D1036A760CA45C2011F4DCF2826ED0C7C6AC062EFEFA3572E42B0732A35C  .\assets\weapons\audio\fire\ak47_close.ogg
+7B4A12FD9906857EAF8AC295681049DFCE52D12D6C592D7C1EB22EB4FCBD559C  .\assets\weapons\audio\fire\ak47_close.ogg.import
+2D15470A4535B072C8387552D57266EC3DDF8330E956D775A2BE0CB5DC51BDF5  .\assets\weapons\audio\openfps\9mm Pistol Dry Fire.wav
+00DC4EA92D592310653E3F66638257AC46B8C3D8988A8E533C3DB1E46FB2ECB8  .\assets\weapons\audio\openfps\9mm Pistol Dry Fire.wav.import
+930914FE81329FBB92AF41251667B7CE72DACDC905FB5B399FC405998D0BFCB0  .\assets\weapons\audio\openfps\9mm Pistol Rack Full.wav
+D9593BF4FF9329A7413E5704CF0BABFEA9F471BE1756018E466B1F5001A9880F  .\assets\weapons\audio\openfps\9mm Pistol Rack Full.wav.import
+831F3B845F76848D41352BD1FFFE3951F290DD53DBD13B407A01821340DDDB7C  .\assets\weapons\audio\openfps\9mm Pistol Reload 1.wav
+3E99180C21BB2377909C799F409C755B3A10D838228F62DE41CC4CF27D8EBC29  .\assets\weapons\audio\openfps\9mm Pistol Reload 1.wav.import
+C3F8AC8063CAD9466DA3161613F6BD4B94AF6C961B80FE3A8944DDABDB730B37  .\assets\weapons\audio\openfps\9mm Pistol Reload 2.wav
+6F9F4CD346BF70782521C35D983B1D4F234D00203CE63463AE4C5C33CC5A023D  .\assets\weapons\audio\openfps\9mm Pistol Reload 2.wav.import
+AC0E0AC774F0155D049E9BCDFC8B7AAFFECDA72C10D86BC6025212D32F169B47  .\assets\weapons\audio\openfps\9mm Single Isolated.wav
+694922710265DC260A9FCBB4627E5F959BE869E476977D6E58A6160F471396EF  .\assets\weapons\audio\openfps\9mm Single Isolated.wav.import
+06544DF9ED54EEBFAC66E114CFA7B2BD3F4D95FA55B07C91FC9AE7657029143D  .\assets\weapons\audio\reload\ak_mag_release.ogg
+DC726F68A5214AA8341A2BDBF69AF1FD05C9EE2236CBFF28AE1096BDDFBE77E7  .\assets\weapons\audio\reload\ak_mag_release.ogg.import
+CB077ABDD75F7FC906AD00F34760524A7DAB9FE914DE134184782D22160C864B  .\assets\weapons\audio\reload\ar_bolt_release.ogg
+D1F48B3B4FF8E34142B497066B69F76A9CD0EAC1B1965125DC460D987D0B414C  .\assets\weapons\audio\reload\ar_bolt_release.ogg.import
+08A7B7ECC28FA2D8D4FD3724ADEAA219B7CA04C1B922E3B076603B50A27F69CA  .\assets\weapons\licenses\ARSENAL_128_MANIFEST.txt
+CEE14C5E853615AEE7D9577B12408C7E0F23DD441B500B5958750DA67D25B0DA  .\assets\weapons\licenses\ASSET_LICENSE.txt
+1615A0E7814E12D71AE35A6C550EBFFD98A3CCD4B79721008B701150D4167223  .\assets\weapons\licenses\AUDIO_LICENSE_CC0.txt
+241F8B50B946F15357EB51268A8D19BC76F16F875676F7B4C9279FE762B2C0DF  .\assets\weapons\licenses\AUDIO_PROVENANCE.txt
+E2AAABB030E02E9C4CE43A6C8643AB8CF9E98984E1C6F269544BC98441AF1CE1  .\assets\weapons\models\assault_rifle_new.glb
+252BAA4EFDB54369A2917BA255B019E2690A3DC7FB928FA770223E0C620EABD3  .\assets\weapons\models\assault_rifle_new.glb.import
+BF4E0CD4F1F73C5FC90B1DA42BB2B07C9DA161590FEF6D58C2A22A7D2CF65A7E  .\assets\weapons\models\assault_rifle_new.glb.original
+9BBAA464D5C5D137A906BDC1AF6F937F64C484CFD70FBCB30D151D1921981F9D  .\assets\weapons\models\assault_rifle.glb
+087B366E7EC5E941CF29960F1AB5497C7E4E8B3D9C647E6B02BF611D349DDEC4  .\assets\weapons\models\assault_rifle.glb.import
+B3C8FD50C1D398DD6AE1A6DC4AE8D7CE7EB925FAB9BE9D03D063F6B52681F0A9  .\assets\weapons\models\openfps\openfps_pistol_0.png
+1C069F9FF9230E79BA35E38520932763680C6049986BFD66637318AFB3A5FA75  .\assets\weapons\models\openfps\openfps_pistol_0.png.import
+08DE15E8BF76043189D66F02ABD4D0D281C60FDED0225756CC820713437EF870  .\assets\weapons\models\openfps\openfps_pistol_1.png
+EC7A04022CFF5B0FD1CC4A629CE210D60ACA967BCC2CED99299ACAF1B6717CE9  .\assets\weapons\models\openfps\openfps_pistol_1.png.import
+8D6134F01B8C3BF115316FFE4E620A1456136D06F95676329765CFC44E026D27  .\assets\weapons\models\openfps\openfps_pistol_2.png
+DA0B59CA4EC10AD528C76E44E2FAD6D1A801D592B473576DA1662FD0689AA44A  .\assets\weapons\models\openfps\openfps_pistol_2.png.import
+5F99FE2291D571A05A5718D56DE4E34B8A09DDE899EE546928248C0E72080E67  .\assets\weapons\models\openfps\openfps_pistol_3.png
+4F8611470C9A53E07CD31F3AA05E97B70C602C873C37748052DF4F68FF7A4B80  .\assets\weapons\models\openfps\openfps_pistol_3.png.import
+DA2442811688BD07FEB5FDC52070EEE337DC472122D5A04FD14D5FFF8E4A449A  .\assets\weapons\models\openfps\openfps_pistol_4.png
+8C7240CBF38CFFE161D492F84E9E2203176FC5A2E815BBEDB40811F6B5DEC510  .\assets\weapons\models\openfps\openfps_pistol_4.png.import
+8FE392A3FA2C6F5376F4D3104B961190D2D20223E9ECA6F763998920BE7F5F72  .\assets\weapons\models\openfps\openfps_pistol_5.png
+BA878D124F416B7E80AE9D454B61D2BE81316FD0A08DB0101AFB78DA7A84BB09  .\assets\weapons\models\openfps\openfps_pistol_5.png.import
+ADAFE88A589C849F66B5E11F926B2BAD6653D1DD08B8EE1C3C9D845B194B8D62  .\assets\weapons\models\openfps\openfps_pistol_6.png
+E08E922D4927C21FCC8C904A8822BCFCF73E866238430246DE2031547EA6F34E  .\assets\weapons\models\openfps\openfps_pistol_6.png.import
+FC51B8377E3123C7F732263008E93EDCF9FE82B1A98186DC3487AF19F924F5CE  .\assets\weapons\models\openfps\openfps_pistol.glb
+B732F3FDFDA92E265C1FC266D2E006F18D90F0DC27CB02108030F5F60B638CE1  .\assets\weapons\models\openfps\openfps_pistol.glb.import
+4AB23F10B86B8C6CE22A8F8B73DE35288314C4A75D516F9ECAE7B099D950AE18  .\assets\weapons\OPENFPS_ATTRIBUTION.txt
+B30B7956A01C11C0B7C3B2CB7865F693A30A0A3DA7ED9A1850CD9C92ECDD785F  .\scenes\player\player.tscn
+2639AEB23B7BAC374C688D860A5D653649DBB9C108E075B8EA9733FCBD2FC117  .\scenes\weapons\openfps_pistol.tscn
+FBC49B954AE6340C4A75A4EBD848D0EC9F6DD69C7E060224ADDEEC38E63CAAD3  .\scenes\weapons\rifle.tscn
+98B4142A9EA63FA615A6BB4CD09A7786908FD67F98E8BBF3C0AE81E7DFE083DA  .\scenes\weapons\weapon_pickup.tscn
+35CD735417F42A853145DB23122F7F19AAFD451D31C15DA3FA0BC56F8E3379A4  .\scripts\player\player_controller.gd
+A3345DAAFFFF9B7B1B6C1F6573911501BFB544C3E0C7B5FFE68952198267A29A  .\scripts\weapons\rifle.gd
+AA314A46E80EAF130496BAF8709053D6E26E6B5433182C18BCDC69B9A8EF11D7  .\scripts\weapons\viewmodel_arms.gd
+CE2793413816B7AB3517395901243C0C7EAEB6001042E470F4D5CA7915FF829E  .\scripts\weapons\weapon_pickup.gd
+
+Git status at baseline:
+ M project.godot
+ M scenes/player/player.tscn
+ M scenes/weapons/rifle.tscn
+ M scripts/environment/arena.gd
+ M scripts/environment/main.gd
+ M scripts/player/player_controller.gd
+ M scripts/targets/target_dummy.gd
+ M scripts/ui/hud.gd
+ M scripts/weapons/rifle.gd
+ M scripts/weapons/rifle.gd.uid
+?? assets/
+?? control.tscn
+?? docs/
+?? export_presets.cfg
+?? index.apple-touch-icon.png
+?? index.apple-touch-icon.png.import
+?? index.audio.position.worklet.js
+?? index.audio.worklet.js
+?? index.html
+?? index.icon.png
+?? index.icon.png.import
+?? index.js
+?? index.pck
+?? index.png
+?? index.png.import
+?? index.wasm
+?? scenes/maps/
+?? scenes/ui/
+?? scenes/weapons/openfps_pistol.tscn
+?? scenes/weapons/weapon_pickup.tscn
+?? scripts/effects/
+?? scripts/network/
+?? scripts/ui/mobile_controls.gd
+?? scripts/ui/mobile_controls.gd.uid
+?? scripts/ui/tdm_minimap.gd
+?? scripts/ui/tdm_minimap.gd.uid
+?? scripts/weapons/viewmodel_arms.gd
+?? scripts/weapons/viewmodel_arms.gd.uid
+?? scripts/weapons/weapon_pickup.gd
+?? scripts/weapons/weapon_pickup.gd.uid
+?? tests/
+?? tools/

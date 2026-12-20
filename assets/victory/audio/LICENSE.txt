@@ -1,0 +1,28 @@
+CuiGames Free Asset License
+===========================
+
+Copyright (c) 2026 CuiGames (https://cuigames.itch.io)
+
+This asset pack is free to download.
+
+YOU MAY
+- Use the assets in personal and commercial projects: games, apps, prototypes,
+  game jams, videos, renders, trailers and demos.
+- Modify, edit and combine the assets for use in your projects.
+- Ship the assets inside your compiled / packaged project.
+
+YOU MAY NOT
+- Resell, redistribute, re-upload or share the raw asset files (original or
+  modified) on their own, or as part of another asset pack, sound library,
+  template, or marketplace listing.
+- Claim the assets as your own original work.
+
+CREDIT
+- Credit is not required but is appreciated, e.g.
+  "Assets by CuiGames - https://cuigames.itch.io".
+
+NOTES
+- Fictional designs, not affiliated with or endorsed by any real firearm or
+  ammunition manufacturer. Any real-world caliber names are generic
+  descriptions only.
+- Provided "as is", without warranty of any kind.

@@ -1,0 +1,6 @@
+Character: Soldier, Poly Molly
+Source: https://polymolly.dev/characters/soldier
+License: Poly Molly Free License v1.2 (November 10, 2026)
+License URL: https://polymolly.dev/license
+License summary: free for commercial and non-commercial use, modification, and embedding in a finished game; attribution is not required. Do not redistribute the model as a standalone asset or asset pack.
+Animations included in the generated GLB: T-pose, Relaxed, Idle, Wave, Walk, Run, Sit, Carry, Chop, Drink, Eat, Sit Drink, Sit Eat, Sit Desk, Drive Low, Sit Low.
